@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+## [0.9.0] - 2026-12-02
+
 ### Added
 
 - `to_terminal_ansi` renders like `to_terminal` and sets each line to black modules on a white background with ANSI escape codes, so the symbol scans on light and dark terminal themes.
