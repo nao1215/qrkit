@@ -32,6 +32,8 @@ pub fn main() {
 
 ![The QR code above, rendered by qrkit](https://raw.githubusercontent.com/nao1215/qrkit/main/docs/images/sponsor-qr.png)
 
+`to_terminal_ansi` takes the same arguments and sets each line to black on white with ANSI escape codes, so a phone camera can read the symbol whatever the terminal's colour scheme.
+
 `QrCode` is a plain record, so `qr.version`, `qr.width` and `qr.rows` can be read directly. To change how a symbol is built or drawn, update the default options:
 
 ```gleam

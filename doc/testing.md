@@ -6,11 +6,12 @@
 
 | Layer | Bug it catches | Where |
 |---|---|---|
-| Examples and regressions | A matrix, capacity or error that differs from ISO/IEC 18004 or ISO/IEC 23941 | `test/qrkit_test.gleam`, `test/decode_test.gleam`, `test/regression_*_test.gleam` |
+| Examples and regressions | A matrix, capacity or error that differs from ISO/IEC 18004 or ISO/IEC 23941, or terminal and SVG output that does not read back | `test/qrkit_test.gleam`, `test/decode_test.gleam`, `test/regression_*_test.gleam` |
 | README examples | A README snippet that no longer compiles or runs | `test/readme_examples_test.gleam` |
 | Properties | An input that does not round-trip | `test/property_test.gleam` |
 | Metamorphic relations | Two runs that disagree when one input is a transformed copy of the other | `test/metamorphic_test.gleam` |
 | Snapshots | A change in terminal or SVG output | `test/snapshot_test.gleam` |
+| Public API | A removed or changed function, type or constructor | `test/public_api.txt`, below |
 | Fixed symbols from segno | A mask pattern or character-set guess that only round-trips with qrkit's own encoder | `test/fixtures/segno_symbols.tsv`, written by `scripts/interop.py fixtures` |
 | Other readers | A symbol that only qrkit can read | `just interop`, [interop.md](interop.md) |
 | Mutants | Code the tests run but do not check | `just mutation`, below |
@@ -30,6 +31,10 @@ The nightly job runs the suite ten times with `METAMON_RUNS_MULTIPLIER=10`, each
 ## Snapshots
 
 `test/snapshot_test.gleam` keeps birdie snapshots of the terminal and SVG output. The SVG snapshot has one path command per line, so a changed module is a changed line. Every snapshot symbol is also decoded, so an accepted snapshot is known to read back. Review changes with `gleam run -m birdie`.
+
+## Public API
+
+`test/public_api.txt` lists every public type, constructor and function signature, written by `scripts/public_api.py` from `gleam export package-interface`. `just public-api-check` runs in CI and fails when the API no longer matches the file, so a removed function, a changed signature or a new constructor shows up in review. After an intended change, run `just public-api-update` and commit the file.
 
 ## Coverage
 

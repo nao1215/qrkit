@@ -368,6 +368,32 @@ pub fn ascii_with_margin_negative_clamps_to_zero_test() -> Nil {
   |> should.equal(negative)
 }
 
+pub fn ansi_terminal_wraps_each_line_in_black_on_white_test() -> Nil {
+  let assert Ok(qr) = qrkit.encode("HELLO WORLD")
+  let plain = qrkit.to_terminal(qr, style: qrkit.HalfBlocks, margin: 4)
+  let coloured = qrkit.to_terminal_ansi(qr, style: qrkit.HalfBlocks, margin: 4)
+  string.split(coloured, "\n")
+  |> should.equal(
+    string.split(plain, "\n")
+    |> list.map(fn(line) { "\u{1b}[30;47m" <> line <> "\u{1b}[0m" }),
+  )
+}
+
+pub fn ansi_terminal_blocks_draw_dark_modules_in_black_test() -> Nil {
+  let assert Ok(qr) = qrkit.encode("HELLO WORLD")
+  let coloured = qrkit.to_terminal_ansi(qr, style: qrkit.Blocks, margin: 0)
+  string.starts_with(coloured, "\u{1b}[30;47m██") |> should.be_true
+}
+
+pub fn ansi_terminal_inverted_blocks_swap_the_colours_test() -> Nil {
+  // Dark modules are spaces here, so the background must be black.
+  let assert Ok(qr) = qrkit.encode("HELLO WORLD")
+  let coloured =
+    qrkit.to_terminal_ansi(qr, style: qrkit.InvertedBlocks, margin: 0)
+  string.starts_with(coloured, "\u{1b}[37;40m  ") |> should.be_true
+  string.ends_with(coloured, "\u{1b}[0m") |> should.be_true
+}
+
 pub fn svg_renderer_test() -> Nil {
   let assert Ok(qr) = qrkit.encode("HELLO WORLD")
   let xml = qrkit.to_svg(qr, qrkit.default_image_options())

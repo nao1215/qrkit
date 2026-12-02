@@ -404,6 +404,36 @@ pub fn to_terminal(
   }
 }
 
+/// Renders `qr` like `to_terminal`, with each line set to black and white
+/// by ANSI escape codes, so the symbol reads the same on a light or a dark
+/// terminal theme. Every style draws dark modules black and light modules
+/// white; `InvertedBlocks` swaps the colours along with the glyphs.
+///
+/// ## Examples
+///
+/// ```gleam
+/// let assert Ok(qr) = qrkit.encode("hello")
+/// io.println(qrkit.to_terminal_ansi(qr, style: qrkit.HalfBlocks, margin: 4))
+/// ```
+///
+pub fn to_terminal_ansi(
+  qr: QrCode,
+  style style: TerminalStyle,
+  margin margin: Int,
+) -> String {
+  // SGR 30/47 is black text on white, 37/40 white text on black. Blocks and
+  // half blocks draw dark modules with glyphs (text colour); InvertedBlocks
+  // draws them with spaces (background colour).
+  let colours = case style {
+    InvertedBlocks -> "\u{1b}[37;40m"
+    Blocks | HalfBlocks -> "\u{1b}[30;47m"
+  }
+  to_terminal(qr, style:, margin:)
+  |> string.split(on: "\n")
+  |> list.map(fn(line) { colours <> line <> "\u{1b}[0m" })
+  |> string.join(with: "\n")
+}
+
 /// Returns 8 px modules, a 4-module quiet zone, and black on white.
 pub fn default_image_options() -> ImageOptions {
   ImageOptions(
