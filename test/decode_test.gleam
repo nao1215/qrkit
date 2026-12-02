@@ -435,3 +435,86 @@ pub fn reads_segno_symbols_test() -> Nil {
     |> should.equal(#(label, text, mask))
   })
 }
+
+// A device-login URL of about 110 characters, the length of a typical link with
+// a one-time ticket.
+const login_url =
+  "https://example.com/login/device?code=WDJB-MJHT&ticket=0f8c2a9e4b7d6135c0e9f2a8b4d7c6e1a3f5b9d2c8e0a4f6b1d3"
+
+// Reads `to_terminal(_, HalfBlocks, _)` output back into module rows: each
+// character holds a top and a bottom module.
+fn rows_from_half_blocks(text: String) -> List(List(Bool)) {
+  string.split(text, "\n")
+  |> list.flat_map(fn(line) {
+    let cells = string.to_graphemes(line)
+    [
+      list.map(cells, fn(c) { c == "█" || c == "▀" }),
+      list.map(cells, fn(c) { c == "█" || c == "▄" }),
+    ]
+  })
+}
+
+// Reads the dark runs of a `to_svg` path (`M<x> <y>h<w>v<s>H<x>z`) back into
+// module rows of `size` x `size`, the quiet zone included.
+fn rows_from_svg(svg: String, module_size: Int, size: Int) -> List(List(Bool)) {
+  let assert [_, rest] = string.split(svg, " d=\"")
+  let assert [path, ..] = string.split(rest, "\"")
+  let runs =
+    string.split(path, "z")
+    |> list.filter(fn(segment) { segment != "" })
+    |> list.map(fn(segment) {
+      let assert "M" <> segment = segment
+      let assert [x, rest] = string.split(segment, " ")
+      let assert [y, rest] = string.split(rest, "h")
+      let assert [w, _] = string.split(rest, "v")
+      let assert Ok(x) = int.parse(x)
+      let assert Ok(y) = int.parse(y)
+      let assert Ok(w) = int.parse(w)
+      #(y / module_size, x / module_size, w / module_size)
+    })
+  list.map(upto(size), fn(row) {
+    list.map(upto(size), fn(col) {
+      list.any(runs, fn(run) {
+        run.0 == row && col >= run.1 && col < run.1 + run.2
+      })
+    })
+  })
+}
+
+fn upto(count: Int) -> List(Int) {
+  case count <= 0 {
+    True -> []
+    False -> list.append(upto(count - 1), [count - 1])
+  }
+}
+
+pub fn login_url_round_trips_through_half_block_terminal_text_test() {
+  let assert Ok(qr) = qrkit.encode(login_url)
+  let text = qrkit.to_terminal(qr, style: qrkit.HalfBlocks, margin: 4)
+  let lines = string.split(text, "\n")
+  let width = qr.width + 8
+  list.length(lines) |> should.equal({ qr.height + 8 + 1 } / 2)
+  list.each(lines, fn(line) {
+    string.length(line) |> should.equal(width)
+    // Four light modules on each side.
+    string.starts_with(line, "    ") |> should.be_true
+    string.ends_with(line, "    ") |> should.be_true
+  })
+  let assert [first, second, ..] = lines
+  first |> should.equal(string.repeat(" ", width))
+  second |> should.equal(string.repeat(" ", width))
+
+  let assert Ok(decoded) = qrkit.decode(rows_from_half_blocks(text))
+  decoded.text |> should.equal(login_url)
+}
+
+pub fn login_url_round_trips_through_svg_test() {
+  let assert Ok(qr) = qrkit.encode(login_url)
+  let options = qrkit.default_image_options()
+  let svg = qrkit.to_svg(qr, options)
+  let size = qr.width + 2 * options.margin
+  let assert Ok(decoded) =
+    qrkit.decode(rows_from_svg(svg, options.module_size, size))
+  decoded.text |> should.equal(login_url)
+  decoded.version |> should.equal(qr.version)
+}

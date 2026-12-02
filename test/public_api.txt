@@ -1,0 +1,79 @@
+// Public API of qrkit, from `gleam export package-interface`.
+// Regenerate with `python3 scripts/public_api.py update` and review the diff:
+// a removed or changed line breaks callers, and so does a new constructor.
+
+module qrkit
+  type CalendarEvent
+    CalendarEvent(title: String, time: EventTime, location: gleam/option.Option(String), description: gleam/option.Option(String))
+  type DecodeError
+    NotASymbol(width: Int, height: Int)
+    UnreadableFormatInformation
+    TooManyErrors
+    MalformedData
+  type Decoded
+    Decoded(text: String, symbol: Symbol, version: Int, error_correction: ErrorCorrection, mask: Int, errors_corrected: Int, eci: gleam/option.Option(Int), structured_append: gleam/option.Option(StructuredAppend))
+  type EncodeError
+    EmptyInput
+    InvalidVersion(requested: Int)
+    InvalidEciDesignator(designator: Int)
+    DataExceedsCapacity(bits_needed: Int, bits_available: Int)
+    UnsupportedCharacter(at_index: Int, character: String)
+    ErrorCorrectionNotSupported(symbol: Symbol, error_correction: ErrorCorrection)
+    EciNotSupported(symbol: Symbol)
+  type EncodeOptions
+    EncodeOptions(error_correction: ErrorCorrection, symbol: Symbol, version: gleam/option.Option(Int), eci: gleam/option.Option(Int), mode: ModePreference, rectangular_priority: RectangularPriority)
+  type ErrorCorrection
+    Low
+    Medium
+    Quartile
+    High
+  type EventTime
+    Timed(start: gleam/time/timestamp.Timestamp, end: gleam/time/timestamp.Timestamp)
+    AllDay(first: gleam/time/calendar.Date, last: gleam/time/calendar.Date)
+  type ImageOptions
+    ImageOptions(module_size: Int, margin: Int, dark_color: String, light_color: gleam/option.Option(String))
+  type ModePreference
+    Auto
+    ForceByte
+  type QrCode
+    QrCode(symbol: Symbol, version: Int, error_correction: ErrorCorrection, mask: Int, width: Int, height: Int, rows: List(List(Bool)))
+  type RectangularPriority
+    SmallestArea
+    ShortestHeight
+    NarrowestWidth
+  type StructuredAppend
+    StructuredAppend(position: Int, total: Int, parity: Int)
+  type Symbol
+    Standard
+    Micro
+    Rectangular
+  type TerminalStyle
+    Blocks
+    InvertedBlocks
+    HalfBlocks
+  type VCard
+    VCard(name: String, phone: gleam/option.Option(String), email: gleam/option.Option(String), url: gleam/option.Option(String), organization: gleam/option.Option(String), title: gleam/option.Option(String), address: gleam/option.Option(String))
+  type WifiSecurity
+    Open
+    Wep(password: String)
+    Wpa(password: String)
+    Wpa2(password: String)
+    Wpa3(password: String)
+  fn calendar_event(String, EventTime) -> CalendarEvent
+  fn calendar_event_to_string(CalendarEvent) -> String
+  fn decode(List(List(Bool))) -> Result(Decoded, DecodeError)
+  fn default_encode_options() -> EncodeOptions
+  fn default_image_options() -> ImageOptions
+  fn email(to: String, subject: String, body: String) -> String
+  fn encode(String) -> Result(QrCode, EncodeError)
+  fn encode_split(String, max_version: Int, error_correction: ErrorCorrection) -> Result(List(QrCode), EncodeError)
+  fn encode_with(String, EncodeOptions) -> Result(QrCode, EncodeError)
+  fn geo(latitude: Float, longitude: Float) -> String
+  fn phone(String) -> String
+  fn sms(to: String, body: String) -> String
+  fn to_png(QrCode, ImageOptions) -> BitArray
+  fn to_svg(QrCode, ImageOptions) -> String
+  fn to_terminal(QrCode, style: TerminalStyle, margin: Int) -> String
+  fn vcard(String) -> VCard
+  fn vcard_to_string(VCard) -> String
+  fn wifi(ssid: String, security: WifiSecurity, hidden: Bool) -> String

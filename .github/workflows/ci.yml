@@ -41,6 +41,8 @@ jobs:
         run: just typecheck
       - name: Lint
         run: just lint
+      - name: Public API snapshot
+        run: just public-api-check
       # After editing any workflow, regenerate actions.lock with
       # `python3 .github/scripts/lock_actions.py` (needs
       # `gh extension install github/gh-actions-lock --pin v0.4.1`).
