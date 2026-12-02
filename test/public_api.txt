@@ -74,6 +74,7 @@ module qrkit
   fn to_png(QrCode, ImageOptions) -> BitArray
   fn to_svg(QrCode, ImageOptions) -> String
   fn to_terminal(QrCode, style: TerminalStyle, margin: Int) -> String
+  fn to_terminal_ansi(QrCode, style: TerminalStyle, margin: Int) -> String
   fn vcard(String) -> VCard
   fn vcard_to_string(VCard) -> String
   fn wifi(ssid: String, security: WifiSecurity, hidden: Bool) -> String

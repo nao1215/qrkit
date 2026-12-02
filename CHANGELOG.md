@@ -6,6 +6,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- `to_terminal_ansi` renders like `to_terminal` and sets each line to black modules on a white background with ANSI escape codes, so the symbol scans on light and dark terminal themes.
 - `doc/interop.md` records how often zxing-cpp and zbar read random symbols qrkit writes and how often qrkit reads segno's, and pull requests now run a small corpus of it. zbar misreads about 30% of non-ASCII Byte data without an ECI as Shift JIS; `eci: Some(26)` avoids this.
 - Mutation testing (`gleam run -m metamon/mutation` from metamon 0.17, which started as qrkit's own tool) runs on the modules a pull request changes and weekly on every module, and fails on a survivor that `doc/mutation/baseline.json` does not list.
 - Tests for the address part of `email` with 2-, 3- and 4-byte UTF-8, version information against segno, ECI designators of every length, kanji on the edges of both Shift JIS ranges, vCard lines of 75 and 76 octets, and a PNG checked with Python's zlib. `test/fixtures/segno_symbols.tsv` holds segno symbols with each mask, each mode at versions 9, 10, 26 and 27, and 143 Byte symbols without an ECI in Shift JIS, Latin-1 or UTF-8, which qrkit must read as zxing-cpp does.
