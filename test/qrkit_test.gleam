@@ -1915,3 +1915,20 @@ pub fn vcard_folds_only_lines_longer_than_75_octets_test() -> Nil {
   line(string.repeat("a", 73))
   |> should.equal(["FN:" <> string.repeat("a", 72), " a"])
 }
+
+pub fn micro_qr_auto_mode_picks_the_shorter_segmentation_test() -> Nil {
+  // "123456A" as one Alphanumeric segment at M2 needs 1 + 3 + 39 = 43 bits,
+  // over M2-L's 40. Split into Numeric "123456" (1 + 4 + 20 = 25 bits) and
+  // Alphanumeric "A" (1 + 3 + 6 = 10 bits) it needs 35 and fits, so the
+  // encoder must split the text and choose M2, not fall back to M3.
+  let assert Ok(code) =
+    qrkit.encode_with(
+      "123456A",
+      qrkit.EncodeOptions(
+        ..qrkit.default_encode_options(),
+        symbol: qrkit.Micro,
+        error_correction: qrkit.Low,
+      ),
+    )
+  code.version |> should.equal(2)
+}

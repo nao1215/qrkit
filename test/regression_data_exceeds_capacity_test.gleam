@@ -83,3 +83,20 @@ pub fn standard_overflow_carries_informative_fields_regression_test() -> Nil {
   )
   |> expect_capacity_error
 }
+
+pub fn micro_qr_exact_version_reports_the_exact_bit_count_test() -> Nil {
+  // Thirteen digits at M2 / Low: a 1-bit mode indicator, a 4-bit character
+  // count and 44 data bits (four 10-bit groups of three digits plus one 4-bit
+  // digit) make 49 bits against M2-L's 40. Pinning both numbers catches any
+  // slip in how the header and data bits of a segment are added up.
+  qrkit.encode_with(
+    "1234567890123",
+    qrkit.EncodeOptions(
+      ..qrkit.default_encode_options(),
+      symbol: qrkit.Micro,
+      error_correction: qrkit.Low,
+      version: Some(2),
+    ),
+  )
+  |> should.equal(Error(qrkit.DataExceedsCapacity(49, 40)))
+}
