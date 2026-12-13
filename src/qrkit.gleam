@@ -1063,10 +1063,14 @@ fn escape_text(value: String) -> String {
 // Splits a line longer than 75 octets into runs joined by CRLF and a space,
 // at grapheme boundaries so a UTF-8 sequence is never cut.
 fn fold_line(line: String) -> String {
-  case string.byte_size(line) <= 75 {
+  case utf8_size(line) <= 75 {
     True -> line
     False -> fold_line_loop(string.to_graphemes(line), 75, 0, [], [])
   }
+}
+
+fn utf8_size(text: String) -> Int {
+  bit_array.byte_size(bit_array.from_string(text))
 }
 
 // `limit` is 75 octets for the first line and 74 after that, leaving room
@@ -1085,7 +1089,7 @@ fn fold_line_loop(
       string.join(parts, with: "\r\n ")
     }
     [head, ..tail] -> {
-      let head_bytes = string.byte_size(head)
+      let head_bytes = utf8_size(head)
       case current_bytes + head_bytes > limit {
         True -> {
           let chunk = string.concat(list.reverse(current_acc))
