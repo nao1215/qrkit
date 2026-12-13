@@ -1768,7 +1768,9 @@ pub fn folded_lines_are_at_most_75_octets_test() -> Nil {
     )
   qrkit.vcard_to_string(card)
   |> string.split("\r\n")
-  |> list.all(fn(line) { string.byte_size(line) <= 75 })
+  |> list.all(fn(line) {
+    bit_array.byte_size(bit_array.from_string(line)) <= 75
+  })
   |> should.be_true
 }
 

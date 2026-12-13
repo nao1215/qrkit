@@ -60,7 +60,7 @@
 {"file":"src/qrkit.gleam","line":999,"column":6,"function":"is_some_delim","mutator":"== -> !=","text":"|| cp == 0x3B","status":"KILLED"},
 {"file":"src/qrkit.gleam","line":1000,"column":0,"function":"is_some_delim","mutator":"|| -> &&","text":"|| cp == 0x3A","status":"KILLED"},
 {"file":"src/qrkit.gleam","line":1000,"column":6,"function":"is_some_delim","mutator":"== -> !=","text":"|| cp == 0x3A","status":"KILLED"},
-{"file":"src/qrkit.gleam","line":1036,"column":28,"function":"fold_line","mutator":"<= -> <","text":"case string.byte_size(line) <= 75 {","status":"LIVED"},
+{"file":"src/qrkit.gleam","line":1066,"column":21,"function":"fold_line","mutator":"<= -> <","text":"case utf8_size(line) <= 75 {","status":"LIVED"},
 {"file":"src/qrkit.gleam","line":1059,"column":19,"function":"fold_line_loop","mutator":"+ -> -","text":"case current_bytes + head_bytes > limit {","status":"KILLED"},
 {"file":"src/qrkit.gleam","line":1059,"column":32,"function":"fold_line_loop","mutator":"> -> >=","text":"case current_bytes + head_bytes > limit {","status":"KILLED"},
 {"file":"src/qrkit.gleam","line":1068,"column":14,"function":"fold_line_loop","mutator":"+ -> -","text":"current_bytes + head_bytes,","status":"KILLED"},
