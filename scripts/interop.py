@@ -192,6 +192,9 @@ def fixtures(out):
         ("shift_jis", "\u3000"), ("shift_jis", "\u3000ｱ"), ("shift_jis", "日本ｱｲ"),
         ("latin-1", "×"), ("latin-1", "÷a"), ("latin-1", "aaaaaaaaaé"), ("latin-1", "aaaaaaaaaaé"),
         ("latin-1", "\xa0"), ("latin-1", "\x80a"),
+        # Double-byte characters whose bytes are all 0xA0 or above, so the
+        # bytes also read as Latin-1 and only the run length decides.
+        ("shift_jis", "凜勒"), ("shift_jis", "凜勒戝"),
     ]
     for index, (encoding, text) in enumerate(edges):
         cases.append((f"edge-{encoding}-{index}", segno.make(text.encode(encoding), mode="byte", micro=False)))
