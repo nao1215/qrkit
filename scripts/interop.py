@@ -183,8 +183,9 @@ def fixtures(out):
         text = "".join(rng.choice(pools[encoding]) for _ in range(rng.randint(1, 12)))
         cases.append((f"random-{encoding}-{index}", segno.make(text.encode(encoding), mode="byte", micro=False)))
     # Strings on the edges of the guess: runs of one to three half-width
-    # katakana or double-byte characters, and Latin-1 letters at 10% of
-    # the bytes.
+    # katakana or double-byte characters, and Latin-1 text with and without
+    # C1 bytes. zxing-cpp before 3.2 also used two katakana and the share of
+    # Latin-1 symbols (10%) as evidence for Shift JIS.
     edges = [
         ("shift_jis", "ｱ"), ("shift_jis", "ｱｲ"), ("shift_jis", "ｱｲｳ"), ("shift_jis", "ｱaｲ"),
         ("shift_jis", "ｱｲaｳ"), ("shift_jis", "日本"), ("shift_jis", "日本語"), ("shift_jis", "日a本"),

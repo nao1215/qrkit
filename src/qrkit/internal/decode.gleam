@@ -696,11 +696,12 @@ fn codepoint_string(codepoint: Int) -> Result(String, DecodeError) {
 
 /// Interpret Byte-mode data under the active ECI: Shift JIS for 20,
 /// ISO-8859-1 for 1 and 3, UTF-8 for 26. Without an ECI the character set is
-/// guessed with zxing's rules: UTF-8 when the bytes are valid UTF-8 with a
-/// multi-byte character (what qrkit and most encoders write); Shift JIS when
-/// they are valid Shift JIS with a run of three double-byte or half-width
-/// katakana characters; otherwise ISO-8859-1 (the standard's default) when
-/// the bytes allow it, and Shift JIS when only that fits.
+/// guessed with zxing-cpp's rules (3.2 and later): UTF-8 when the bytes are
+/// valid UTF-8 with a multi-byte character (what qrkit and most encoders
+/// write); Shift JIS when they are valid Shift JIS with a run of three
+/// double-byte or half-width katakana characters; otherwise ISO-8859-1 (the
+/// standard's default) when the bytes allow it, and Shift JIS when only that
+/// fits.
 fn bytes_to_text(bytes: List(Int), eci: Option(Int)) -> String {
   let data = list.fold(bytes, <<>>, fn(acc, b) { <<acc:bits, b>> })
   case eci, bit_array.to_string(data) {
@@ -724,30 +725,21 @@ type SjisStats {
     longest_double_run: Int,
     katakana_run: Int,
     longest_katakana_run: Int,
-    katakana: Int,
   )
 }
 
 /// zxing's choice between Shift JIS and ISO-8859-1 for bytes that are not
 /// UTF-8.
 fn guess_shift_jis(bytes: List(Int)) -> Bool {
-  let stats = shift_jis_stats(bytes, SjisStats(True, 0, 0, 0, 0, 0))
+  let stats = shift_jis_stats(bytes, SjisStats(True, 0, 0, 0, 0))
   let can_be_latin1 = !list.any(bytes, fn(b) { b >= 0x80 && b < 0xA0 })
-  let latin1_high_other =
-    list.count(bytes, fn(b) {
-      b > 0x9F && { b < 0xC0 || b == 0xD7 || b == 0xF7 }
-    })
   case
     stats.valid,
-    stats.longest_katakana_run >= 3 || stats.longest_double_run >= 3,
-    can_be_latin1
+    stats.longest_katakana_run >= 3 || stats.longest_double_run >= 3
   {
-    False, _, _ -> False
-    True, True, _ -> True
-    True, False, True ->
-      { stats.longest_katakana_run == 2 && stats.katakana == 2 }
-      || latin1_high_other * 10 >= list.length(bytes)
-    True, False, False -> True
+    False, _ -> False
+    True, True -> True
+    True, False -> !can_be_latin1
   }
 }
 
@@ -780,7 +772,6 @@ fn shift_jis_stats(bytes: List(Int), stats: SjisStats) -> SjisStats {
           ..stats,
           katakana_run: run,
           longest_katakana_run: int.max(stats.longest_katakana_run, run),
-          katakana: stats.katakana + 1,
           double_run: 0,
         ),
       )

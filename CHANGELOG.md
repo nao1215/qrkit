@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Byte data without an ECI is now guessed with the rules of zxing-cpp 3.2. Bytes that are valid as both Shift JIS and ISO-8859-1 decode as ISO-8859-1 unless they hold a run of three half-width katakana or double-byte characters. Before, two half-width katakana, or Latin-1 symbols such as `·` or `±` in at least 10% of the bytes, made them Shift JIS, so `0xDF 0xDF` decoded as `ﾟﾟ` and now decodes as `ßß`.
+
 ## [0.9.0] - 2026-12-02
 
 ### Added
