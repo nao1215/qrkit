@@ -6,7 +6,6 @@ import qrkit/internal/types.{type ErrorCorrection, type Symbol}
 pub type EncodeError {
   DataExceedsCapacity(bits_needed: Int, bits_available: Int)
   InvalidVersion(requested: Int)
-  InvalidEciDesignator(designator: Int)
   UnsupportedCharacter(at_index: Int, character: String)
   EmptyInput
   ErrorCorrectionNotSupported(symbol: Symbol, error_correction: ErrorCorrection)

@@ -1,5 +1,6 @@
 //// Immutable matrix for QR modules and reserved regions.
 
+import gleam/int
 import gleam/list
 import gleam/option.{type Option, Some}
 import gleam/set
@@ -124,19 +125,57 @@ fn build_row(
   }
 }
 
+/// Draw a 7x7 finder pattern at `(top, left)`, a dark ring around a dark 3x3
+/// centre, with the light separator around it. The parts of the separator
+/// outside the matrix are left out.
+pub fn draw_finder(matrix: Matrix, top: Int, left: Int) -> Matrix {
+  draw_rings(matrix, top + 3, left + 3, 4, fn(ring) { ring != 2 && ring != 4 })
+}
+
+/// Draw the 5x5 alignment pattern centred on `(row, col)`, a dark ring around
+/// a dark centre module. rMQR draws the same pattern as its sub-finder.
+pub fn draw_alignment(matrix: Matrix, row: Int, col: Int) -> Matrix {
+  draw_rings(matrix, row, col, 2, fn(ring) { ring != 1 })
+}
+
+/// Draw concentric square rings around `(row, col)`, ring 0 being the centre
+/// module, and reserve them.
+fn draw_rings(
+  matrix: Matrix,
+  row: Int,
+  col: Int,
+  radius: Int,
+  is_dark: fn(Int) -> Bool,
+) -> Matrix {
+  use matrix, y <- int.range(from: -radius, to: radius + 1, with: matrix)
+  use matrix, x <- int.range(from: -radius, to: radius + 1, with: matrix)
+  case is_inside(matrix, row + y, col + x) {
+    True -> {
+      let ring = int.max(int.absolute_value(y), int.absolute_value(x))
+      set(matrix, row + y, col + x, is_dark(ring), reserved: True)
+    }
+    False -> matrix
+  }
+}
+
+fn is_inside(matrix: Matrix, row: Int, col: Int) -> Bool {
+  row >= 0 && row < height(matrix) && col >= 0 && col < width(matrix)
+}
+
 /// The `(row, col)` of every module that is not reserved, in the order
-/// Standard QR and Micro QR place codeword bits: column pairs from the right
-/// edge, upward then downward in turn, right module before left.
+/// codeword bits are placed: column pairs leftward from `first_column`,
+/// upward then downward in turn, right module before left.
 /// `skip_column` names a column that is never part of a pair (the vertical
 /// timing pattern of Standard QR).
 pub fn data_positions(
   matrix: Matrix,
+  first_column first_column: Int,
   skip_column skip_column: Option(Int),
 ) -> List(#(Int, Int)) {
   data_positions_loop(
     matrix,
     skip_column,
-    width(matrix) - 1,
+    first_column,
     height(matrix) - 1,
     -1,
     [],

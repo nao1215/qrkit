@@ -4,6 +4,7 @@ import gleam/bit_array
 import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
+import gleam/result
 import qrkit/internal/bitstream
 import qrkit/internal/error.{type EncodeError, DataExceedsCapacity}
 import qrkit/internal/format_info
@@ -47,41 +48,24 @@ pub fn encode_prefixed(
   prefix_bits: BitArray,
 ) -> Result(matrix.Encoded, EncodeError) {
   let prefix_length = bit_array.bit_size(prefix_bits)
-  case
-    choose_version(
-      text,
-      ecc,
-      version_ranges(min_version, max_version),
-      eci,
-      preference,
-      prefix_length,
-      None,
-    )
-  {
-    Error(error) -> Error(error)
-    Ok(#(chosen_version, segments)) ->
-      case
-        create_codewords_prefixed(
-          chosen_version,
-          ecc,
-          segments,
-          eci,
-          prefix_bits,
-        )
-      {
-        Error(error) -> Error(error)
-        Ok(codewords) ->
-          case build_matrix(chosen_version, ecc, codewords) {
-            Ok(#(best_mask, final_matrix)) ->
-              Ok(matrix.encoded(
-                final_matrix,
-                version: chosen_version,
-                mask: best_mask,
-              ))
-            Error(error) -> Error(error)
-          }
-      }
-  }
+  use #(chosen_version, segments) <- result.try(choose_version(
+    text,
+    ecc,
+    version_ranges(min_version, max_version),
+    eci,
+    preference,
+    prefix_length,
+    DataExceedsCapacity(prefix_length, 0),
+  ))
+  use codewords <- result.map(create_codewords(
+    chosen_version,
+    ecc,
+    segments,
+    eci,
+    prefix_bits,
+  ))
+  let #(best_mask, final_matrix) = build_matrix(chosen_version, ecc, codewords)
+  matrix.encoded(final_matrix, version: chosen_version, mask: best_mask)
 }
 
 /// The character count indicator widens at versions 10 and 27, which changes
@@ -109,32 +93,20 @@ fn choose_version(
   eci: Option(Int),
   preference: ModePreference,
   prefix_length: Int,
-  last_error: Option(EncodeError),
+  last_error: EncodeError,
 ) -> Result(#(Int, List(segment.Segment)), EncodeError) {
-  case ranges, last_error {
-    [], Some(error) -> Error(error)
-    [], None -> Error(DataExceedsCapacity(prefix_length, 0))
-    [#(lo, hi), ..rest], _ ->
-      case segment.optimise(text, lo, preference, kanji: kanji_allowed(eci)) {
-        Error(error) -> Error(error)
-        Ok(segments) -> {
-          let bits_needed =
-            prefix_length + segment.encoded_bits(segments, lo, eci)
-          case best_version_in_range(bits_needed, ecc, lo, hi) {
-            Ok(chosen) -> Ok(#(chosen, segments))
-            Error(error) ->
-              choose_version(
-                text,
-                ecc,
-                rest,
-                eci,
-                preference,
-                prefix_length,
-                Some(error),
-              )
-          }
-        }
+  case ranges {
+    [] -> Error(last_error)
+    [#(lo, hi), ..rest] -> {
+      let segments =
+        segment.optimise(text, lo, preference, kanji: kanji_allowed(eci))
+      let bits_needed = prefix_length + segment.encoded_bits(segments, lo, eci)
+      case version.smallest_for_bits(bits_needed, ecc, lo, hi) {
+        Ok(chosen) -> Ok(#(chosen, segments))
+        Error(error) ->
+          choose_version(text, ecc, rest, eci, preference, prefix_length, error)
       }
+    }
   }
 }
 
@@ -147,133 +119,47 @@ fn kanji_allowed(eci: Option(Int)) -> Bool {
   eci != Some(26)
 }
 
-fn best_version_in_range(
-  bits_needed: Int,
-  ecc: ErrorCorrection,
-  min_version: Int,
-  max_version: Int,
-) -> Result(Int, EncodeError) {
-  case
-    version.best_version_for_bits(bits_needed, ecc, min_version),
-    version.data_capacity_bits(max_version, ecc)
-  {
-    Ok(chosen), Ok(max_bits) ->
-      case chosen > max_version {
-        True -> Error(DataExceedsCapacity(bits_needed, max_bits))
-        False -> Ok(chosen)
-      }
-    Error(error), _ -> Error(error)
-    _, Error(error) -> Error(error)
-  }
-}
-
-fn create_codewords_prefixed(
+/// The data codewords of `segments`, which `choose_version` has measured to
+/// fit, padded to the capacity and interleaved with their error correction.
+fn create_codewords(
   chosen_version: Int,
   ecc: ErrorCorrection,
   segments: List(segment.Segment),
   eci: Option(Int),
   prefix_bits: BitArray,
 ) -> Result(List(Int), EncodeError) {
-  case version.data_capacity_bits(chosen_version, ecc) {
-    Error(error) -> Error(error)
-    Ok(capacity_bits) -> {
-      let prefixed_stream =
-        bitstream.new() |> bitstream.append_bytes(prefix_bits)
-      case
-        segment.append_to_stream(prefixed_stream, segments, chosen_version, eci)
-      {
-        Error(error) -> Error(error)
-        Ok(stream) ->
-          case bitstream.length_bits(stream) > capacity_bits {
-            True ->
-              Error(DataExceedsCapacity(
-                bitstream.length_bits(stream),
-                capacity_bits,
-              ))
-            False ->
-              case
-                finish_data_stream(stream, chosen_version, ecc, capacity_bits)
-              {
-                Error(error) -> Error(error)
-                Ok(bytes) -> interleave_blocks(bytes, chosen_version, ecc)
-              }
-          }
-      }
-    }
-  }
-}
-
-fn finish_data_stream(
-  stream: bitstream.BitStream,
-  chosen_version: Int,
-  ecc: ErrorCorrection,
-  capacity_bits: Int,
-) -> Result(List(Int), EncodeError) {
-  let terminated = add_terminator(stream, capacity_bits)
-  let padded = bitstream.pad_to_byte_boundary(terminated)
-  case version.data_codewords(chosen_version, ecc) {
-    Error(error) -> Error(error)
-    Ok(data_codewords) ->
-      Ok(
-        bitstream.append_pad_codewords(padded, until: data_codewords)
-        |> bitstream.to_byte_list,
-      )
-  }
-}
-
-fn add_terminator(
-  stream: bitstream.BitStream,
-  capacity_bits: Int,
-) -> bitstream.BitStream {
-  let remaining = capacity_bits - bitstream.length_bits(stream)
-  let terminator_bits = case remaining >= 4 {
-    True -> 4
-    False -> remaining
-  }
-  bitstream.append_bits(stream, 0, size: terminator_bits)
-}
-
-fn interleave_blocks(
-  bytes: List(Int),
-  chosen_version: Int,
-  ecc: ErrorCorrection,
-) -> Result(List(Int), EncodeError) {
-  case
-    version.total_codewords(chosen_version),
-    version.ec_blocks(chosen_version, ecc)
-  {
-    Ok(total_codewords), Ok(ec_total_blocks) ->
-      Ok(reed_solomon.encode_interleaved(
-        bytes,
-        total_codewords: total_codewords,
-        blocks: ec_total_blocks,
-      ))
-    Error(error), _ -> Error(error)
-    _, Error(error) -> Error(error)
-  }
+  use stream <- result.map(
+    bitstream.new()
+    |> bitstream.append_bytes(prefix_bits)
+    |> segment.append_to_stream(segments, chosen_version, eci),
+  )
+  bitstream.to_codewords(
+    stream,
+    capacity: version.data_capacity_bits(chosen_version, ecc),
+    terminator: 4,
+  )
+  |> reed_solomon.encode_interleaved(
+    total_codewords: version.total_codewords(chosen_version),
+    blocks: version.ec_blocks(chosen_version, ecc),
+  )
 }
 
 fn build_matrix(
   chosen_version: Int,
   ecc: ErrorCorrection,
   codewords: List(Int),
-) -> Result(#(Int, matrix.Matrix), EncodeError) {
-  case version.symbol_size(chosen_version) {
-    Error(error) -> Error(error)
-    Ok(size) -> {
-      let placed =
-        setup_data(function_patterns(chosen_version, size), codewords)
-      let #(best_mask, masked) = choose_best_mask(placed, ecc)
-      Ok(#(best_mask, setup_format_info(masked, ecc, best_mask)))
-    }
-  }
+) -> #(Int, matrix.Matrix) {
+  let placed = setup_data(function_patterns(chosen_version), codewords)
+  let #(best_mask, masked) = choose_best_mask(placed, ecc)
+  #(best_mask, setup_format_info(masked, ecc, best_mask))
 }
 
 /// The matrix with every function pattern drawn and marked reserved: finder,
 /// timing and alignment patterns, the format information area (drawn for an
 /// arbitrary level and mask; it is rewritten once the mask is chosen), and
 /// the version information from version 7.
-fn function_patterns(chosen_version: Int, size: Int) -> matrix.Matrix {
+fn function_patterns(chosen_version: Int) -> matrix.Matrix {
+  let size = version.symbol_size(chosen_version)
   let base =
     matrix.new(size, size)
     |> setup_finder_patterns
@@ -289,14 +175,15 @@ fn function_patterns(chosen_version: Int, size: Int) -> matrix.Matrix {
 /// The `(row, col)` of every data module of `chosen_version`, in the order
 /// codeword bits are placed (and read back by a decoder).
 pub fn data_module_positions(chosen_version: Int) -> List(#(Int, Int)) {
-  case version.symbol_size(chosen_version) {
-    Ok(size) ->
-      matrix.data_positions(
-        function_patterns(chosen_version, size),
-        skip_column: Some(timing_column),
-      )
-    Error(_) -> []
-  }
+  data_positions(function_patterns(chosen_version))
+}
+
+fn data_positions(target: matrix.Matrix) -> List(#(Int, Int)) {
+  matrix.data_positions(
+    target,
+    first_column: matrix.width(target) - 1,
+    skip_column: Some(timing_column),
+  )
 }
 
 /// The two 15-bit copies of the format information of a symbol given as
@@ -359,43 +246,7 @@ fn setup_finder_patterns(target: matrix.Matrix) -> matrix.Matrix {
   let positions = [#(0, 0), #(0, size - 7), #(size - 7, 0)]
   list.fold(positions, target, fn(acc, position) {
     let #(row, col) = position
-    draw_finder_pattern(acc, row, col)
-  })
-}
-
-fn draw_finder_pattern(
-  target: matrix.Matrix,
-  top: Int,
-  left: Int,
-) -> matrix.Matrix {
-  int.range(from: -1, to: 8, with: target, run: fn(acc, row_offset) {
-    int.range(from: -1, to: 8, with: acc, run: fn(acc2, col_offset) {
-      let row = top + row_offset
-      let col = left + col_offset
-      case inside(acc2, row, col) {
-        False -> acc2
-        True -> {
-          let dark =
-            row_offset >= 0
-            && row_offset <= 6
-            && col_offset >= 0
-            && col_offset <= 6
-            && {
-              row_offset == 0
-              || row_offset == 6
-              || col_offset == 0
-              || col_offset == 6
-              || {
-                row_offset >= 2
-                && row_offset <= 4
-                && col_offset >= 2
-                && col_offset <= 4
-              }
-            }
-          matrix.set(acc2, row, col, dark, reserved: True)
-        }
-      }
-    })
+    matrix.draw_finder(acc, row, col)
   })
 }
 
@@ -420,25 +271,7 @@ fn setup_alignment_patterns(
   alignment_positions(chosen_version)
   |> list.fold(target, fn(acc, position) {
     let #(row, col) = position
-    draw_alignment_pattern(acc, row, col)
-  })
-}
-
-fn draw_alignment_pattern(
-  target: matrix.Matrix,
-  row: Int,
-  col: Int,
-) -> matrix.Matrix {
-  int.range(from: -2, to: 3, with: target, run: fn(acc, row_offset) {
-    int.range(from: -2, to: 3, with: acc, run: fn(acc2, col_offset) {
-      let dark =
-        row_offset == -2
-        || row_offset == 2
-        || col_offset == -2
-        || col_offset == 2
-        || { row_offset == 0 && col_offset == 0 }
-      matrix.set(acc2, row + row_offset, col + col_offset, dark, reserved: True)
-    })
+    matrix.draw_alignment(acc, row, col)
   })
 }
 
@@ -478,7 +311,7 @@ fn setup_format_info(
 fn setup_data(target: matrix.Matrix, codewords: List(Int)) -> matrix.Matrix {
   matrix.write_bits(
     target,
-    matrix.data_positions(target, skip_column: Some(timing_column)),
+    data_positions(target),
     bitstream.bytes_to_bits(codewords),
   )
 }
@@ -490,68 +323,23 @@ fn alignment_positions(chosen_version: Int) -> List(#(Int, Int)) {
   case chosen_version == 1 {
     True -> []
     False -> {
-      case version.symbol_size(chosen_version) {
-        Ok(size) -> {
-          let count = chosen_version / 7 + 2
-          let step = case size == 145 {
-            True -> 26
-            False -> ceil_div(size - 13, 2 * count - 2) * 2
-          }
-          let coords = alignment_row_col_coords(size, count, step, [6])
-          expand_alignment_coords(coords, coords, size, [])
-        }
-        Error(_) -> []
+      let size = version.symbol_size(chosen_version)
+      let count = chosen_version / 7 + 2
+      let step = case size == 145 {
+        True -> 26
+        False -> util.divide_up(size - 13, 2 * count - 2) * 2
       }
+      let coords =
+        int.range(from: 0, to: count - 1, with: [6], run: fn(acc, index) {
+          [size - 7 - index * step, ..acc]
+        })
+      list.flat_map(coords, fn(row) {
+        list.map(coords, fn(col) { #(row, col) })
+      })
+      |> list.filter(fn(position) {
+        !finder_overlap(position.0, position.1, size)
+      })
     }
-  }
-}
-
-fn alignment_row_col_coords(
-  size: Int,
-  count: Int,
-  step: Int,
-  acc: List(Int),
-) -> List(Int) {
-  case list.length(acc) >= count {
-    True -> acc
-    False -> {
-      let value = size - 7 - { list.length(acc) - 1 } * step
-      alignment_row_col_coords(size, count, step, list.append(acc, [value]))
-    }
-  }
-}
-
-fn expand_alignment_coords(
-  rows: List(Int),
-  cols: List(Int),
-  size: Int,
-  acc: List(#(Int, Int)),
-) -> List(#(Int, Int)) {
-  case rows {
-    [] -> acc
-    [row, ..rest] ->
-      expand_alignment_coords(
-        rest,
-        cols,
-        size,
-        expand_alignment_row(row, cols, size, acc),
-      )
-  }
-}
-
-fn expand_alignment_row(
-  row: Int,
-  cols: List(Int),
-  size: Int,
-  acc: List(#(Int, Int)),
-) -> List(#(Int, Int)) {
-  case cols {
-    [] -> acc
-    [col, ..rest] ->
-      case finder_overlap(row, col, size) {
-        True -> expand_alignment_row(row, rest, size, acc)
-        False -> expand_alignment_row(row, rest, size, [#(row, col), ..acc])
-      }
   }
 }
 
@@ -562,15 +350,4 @@ fn finder_overlap(row: Int, col: Int, size: Int) -> Bool {
   { row == 6 && col == 6 }
   || { row == 6 && col == corner }
   || { row == corner && col == 6 }
-}
-
-fn ceil_div(numerator: Int, denominator: Int) -> Int {
-  { numerator + denominator - 1 } / denominator
-}
-
-fn inside(target: matrix.Matrix, row: Int, col: Int) -> Bool {
-  row >= 0
-  && row < matrix.height(target)
-  && col >= 0
-  && col < matrix.width(target)
 }

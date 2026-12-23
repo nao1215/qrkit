@@ -55,25 +55,25 @@ The nightly job runs the suite ten times with `METAMON_RUNS_MULTIPLIER=10`, each
 <!-- mutation:start -->
 | Module | Killed | Lived | Timed out | Score |
 |---|---:|---:|---:|---:|
-| `qrkit` | 59 | 6 | 0 | 90.8% |
-| `qrkit/internal/bitstream` | 11 | 0 | 0 | 100.0% |
-| `qrkit/internal/decode` | 101 | 22 | 0 | 82.1% |
-| `qrkit/internal/format_info` | 13 | 1 | 1 | 93.3% |
+| `qrkit` | 58 | 5 | 0 | 92.1% |
+| `qrkit/internal/bitstream` | 14 | 0 | 0 | 100.0% |
+| `qrkit/internal/decode` | 95 | 11 | 0 | 89.6% |
+| `qrkit/internal/format_info` | 14 | 1 | 0 | 93.3% |
 | `qrkit/internal/mask` | 67 | 10 | 0 | 87.0% |
-| `qrkit/internal/matrix` | 26 | 1 | 1 | 96.4% |
-| `qrkit/internal/micro` | 113 | 21 | 0 | 84.3% |
+| `qrkit/internal/matrix` | 45 | 2 | 0 | 95.7% |
+| `qrkit/internal/micro` | 63 | 10 | 0 | 86.3% |
 | `qrkit/internal/mode` | 35 | 6 | 0 | 85.4% |
-| `qrkit/internal/png` | 15 | 0 | 1 | 100.0% |
-| `qrkit/internal/reed_solomon` | 48 | 9 | 1 | 84.5% |
-| `qrkit/internal/rmqr` | 141 | 22 | 1 | 86.6% |
-| `qrkit/internal/segment` | 17 | 14 | 0 | 54.8% |
-| `qrkit/internal/standard` | 111 | 6 | 0 | 94.9% |
-| `qrkit/internal/structured_append` | 12 | 6 | 0 | 66.7% |
+| `qrkit/internal/png` | 16 | 0 | 0 | 100.0% |
+| `qrkit/internal/reed_solomon` | 42 | 5 | 0 | 89.4% |
+| `qrkit/internal/rmqr` | 89 | 9 | 0 | 90.8% |
+| `qrkit/internal/segment` | 15 | 12 | 0 | 55.6% |
+| `qrkit/internal/standard` | 62 | 2 | 0 | 96.9% |
+| `qrkit/internal/structured_append` | 9 | 3 | 0 | 75.0% |
 | `qrkit/internal/svg` | 15 | 0 | 0 | 100.0% |
 | `qrkit/internal/terminal` | 1 | 0 | 0 | 100.0% |
-| `qrkit/internal/util` | 8 | 0 | 0 | 100.0% |
-| `qrkit/internal/version` | 12 | 1 | 0 | 92.3% |
-| all | 805 | 125 | 5 | 86.6% |
+| `qrkit/internal/util` | 11 | 0 | 0 | 100.0% |
+| `qrkit/internal/version` | 10 | 1 | 0 | 90.9% |
+| all | 661 | 77 | 0 | 89.6% |
 <!-- mutation:end -->
 
 Pull requests mutate the modules they change and fail on a survivor that `doc/mutation/baseline.json` does not list, matched by module, function, mutator, line text and the column in that text. The weekly run mutates every module. The property tests draw a new seed each run, so a survivor is run three times before it counts. After a full run, `just mutation-record` updates the baseline and the table above.
@@ -81,8 +81,8 @@ Pull requests mutate the modules they change and fail on a survivor that `doc/mu
 The survivors left in the baseline, grouped:
 
 - Mask patterns (10): `(row + col) % 2` and `(row - col) % 2` have the same parity, and so do the other mask formulas with `+` changed to `-`. No test can tell them apart.
-- Shift JIS guess for Byte data without an ECI (16): the thresholds of a heuristic that copies zxing-cpp's. The 143 Byte fixtures agree with zxing-cpp, but none sits exactly on these edges with a different answer.
-- Ties (16): `<` against `<=` between two costs or mask penalties only changes which of two equally good choices wins. The symbol still decodes, and the interop job reads it with other readers.
-- Reserved flags (11): modules marked reserved by an earlier call, or set light in an area a later step overwrites.
-- Checked values (33): range checks on values the caller has already validated or clamped, such as versions, ECI designators, denominators and years.
-- Other (39): loop bounds and index arithmetic whose change gives the same output, such as the symmetric alignment pattern, terminator bits that padding absorbs, and the position in an error for a character the segmenter never sends to that mode.
+- Shift JIS guess for Byte data without an ECI (5): the thresholds of a heuristic that copies zxing-cpp's. The 143 Byte fixtures agree with zxing-cpp, but none sits exactly on these edges with a different answer.
+- Ties (4): `<` against `<=` between two segment costs only changes which of two equally good choices wins. The symbol still decodes, and the interop job reads it with other readers.
+- Reserved flags (10): modules marked reserved by an earlier call, or set light in an area a later step overwrites.
+- Checked values (13): range checks on values the caller has already validated or clamped, such as versions, ECI designators, error counts and years.
+- Other (35): loop bounds and index arithmetic whose change gives the same output, such as the symmetric alignment pattern, terminator bits that padding absorbs, and the position in an error for a character the segmenter never sends to that mode.

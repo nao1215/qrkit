@@ -63,12 +63,13 @@ pub fn character_count(data: String, mode: Mode) -> Int {
   }
 }
 
-pub fn data_bits_length(data: String, mode: Mode) -> Int {
+/// The length in bits of `count` characters (bytes in Byte mode).
+pub fn data_bits_length(count: Int, mode: Mode) -> Int {
   case mode {
-    Numeric -> numeric_bits_length(list.length(util.characters(data)))
-    Alphanumeric -> alphanumeric_bits_length(list.length(util.characters(data)))
-    Byte -> utf8_byte_length(data) * 8
-    Kanji -> list.length(util.characters(data)) * 13
+    Numeric -> numeric_bits_length(count)
+    Alphanumeric -> alphanumeric_bits_length(count)
+    Byte -> count * 8
+    Kanji -> count * 13
   }
 }
 
@@ -124,10 +125,11 @@ pub fn encode(
   at_index index: Int,
 ) -> Result(BitArray, EncodeError) {
   case mode {
-    Numeric -> Ok(encode_numeric(data))
-    Alphanumeric -> encode_alphanumeric(data, at_index: index)
-    Byte -> Ok(encode_byte(data))
-    Kanji -> encode_kanji(data, at_index: index)
+    Numeric -> Ok(encode_numeric(util.characters(data), bitstream.new()))
+    Alphanumeric ->
+      encode_alphanumeric(util.characters(data), index, bitstream.new())
+    Byte -> Ok(bit_array.from_string(data))
+    Kanji -> encode_kanji(util.characters(data), index, bitstream.new())
   }
 }
 
@@ -150,40 +152,28 @@ fn alphanumeric_bits_length(length: Int) -> Int {
   }
 }
 
-fn encode_numeric(data: String) -> BitArray {
-  do_encode_numeric(util.characters(data), bitstream.new())
-  |> bitstream.to_bit_array
-}
-
-fn do_encode_numeric(
+fn encode_numeric(
   chars: List(String),
   stream: bitstream.BitStream,
-) -> bitstream.BitStream {
+) -> BitArray {
   case chars {
     [a, b, c, ..rest] -> {
       let value = must_parse(a <> b <> c)
-      do_encode_numeric(rest, bitstream.append_bits(stream, value, size: 10))
+      encode_numeric(rest, bitstream.append_bits(stream, value, size: 10))
     }
     [a, b] -> {
       let value = must_parse(a <> b)
-      bitstream.append_bits(stream, value, size: 7)
+      encode_numeric([], bitstream.append_bits(stream, value, size: 7))
     }
     [a] -> {
       let value = must_parse(a)
-      bitstream.append_bits(stream, value, size: 4)
+      encode_numeric([], bitstream.append_bits(stream, value, size: 4))
     }
-    [] -> stream
+    [] -> bitstream.to_bit_array(stream)
   }
 }
 
 fn encode_alphanumeric(
-  data: String,
-  at_index index: Int,
-) -> Result(BitArray, EncodeError) {
-  do_encode_alphanumeric(util.characters(data), index, bitstream.new())
-}
-
-fn do_encode_alphanumeric(
   chars: List(String),
   index: Int,
   stream: bitstream.BitStream,
@@ -192,7 +182,7 @@ fn do_encode_alphanumeric(
     [a, b, ..rest] ->
       case alphanumeric_value(a), alphanumeric_value(b) {
         Ok(first), Ok(second) ->
-          do_encode_alphanumeric(
+          encode_alphanumeric(
             rest,
             index + 2,
             bitstream.append_bits(stream, first * 45 + second, size: 11),
@@ -203,28 +193,16 @@ fn do_encode_alphanumeric(
     [a] ->
       case alphanumeric_value(a) {
         Ok(value) ->
-          Ok(
-            bitstream.append_bits(stream, value, size: 6)
-            |> bitstream.to_bit_array,
-          )
+          bitstream.append_bits(stream, value, size: 6)
+          |> bitstream.to_bit_array
+          |> Ok
         Error(_) -> Error(UnsupportedCharacter(index, a))
       }
     [] -> Ok(bitstream.to_bit_array(stream))
   }
 }
 
-fn encode_byte(data: String) -> BitArray {
-  bit_array.from_string(data)
-}
-
 fn encode_kanji(
-  data: String,
-  at_index index: Int,
-) -> Result(BitArray, EncodeError) {
-  do_encode_kanji(util.characters(data), index, bitstream.new())
-}
-
-fn do_encode_kanji(
   chars: List(String),
   index: Int,
   stream: bitstream.BitStream,
@@ -238,7 +216,7 @@ fn do_encode_kanji(
             False -> sjis - 0xC140
           }
           let value = { adjusted / 256 } * 0xC0 + adjusted % 256
-          do_encode_kanji(
+          encode_kanji(
             rest,
             index + 1,
             bitstream.append_bits(stream, value, size: 13),
@@ -282,12 +260,8 @@ fn must_parse(text: String) -> Int {
 }
 
 fn to_sjis(char: String) -> Result(Int, Nil) {
-  case util.characters(char) {
-    [first] ->
-      case string.to_utf_codepoints(first) {
-        [codepoint] -> codepoint_to_sjis(string.utf_codepoint_to_int(codepoint))
-        _ -> Error(Nil)
-      }
+  case string.to_utf_codepoints(char) {
+    [codepoint] -> codepoint_to_sjis(string.utf_codepoint_to_int(codepoint))
     _ -> Error(Nil)
   }
 }

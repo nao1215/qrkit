@@ -1,8 +1,6 @@
 //// Standard QR Code version and capacity tables.
 
-import qrkit/internal/error.{
-  type EncodeError, DataExceedsCapacity, InvalidVersion,
-}
+import qrkit/internal/error.{type EncodeError, DataExceedsCapacity}
 import qrkit/internal/types.{type ErrorCorrection, High, Low, Medium, Quartile}
 import qrkit/internal/util
 
@@ -37,103 +35,54 @@ const ec_codewords_table = [
   2310, 750, 1372, 2040, 2430,
 ]
 
-fn is_valid(version: Int) -> Bool {
-  version >= 1 && version <= 40
+/// The side length in modules of `version` (1..40), which the callers of this
+/// module have checked.
+pub fn symbol_size(version: Int) -> Int {
+  version * 4 + 17
 }
 
-pub fn symbol_size(version: Int) -> Result(Int, EncodeError) {
-  case is_valid(version) {
-    True -> Ok(version * 4 + 17)
-    False -> Error(InvalidVersion(version))
-  }
+pub fn total_codewords(version: Int) -> Int {
+  util.at_or(total_codewords_table, version, default: 0)
 }
 
-pub fn total_codewords(version: Int) -> Result(Int, EncodeError) {
-  case is_valid(version) {
-    True -> Ok(util.at_or(total_codewords_table, version, default: 0))
-    False -> Error(InvalidVersion(version))
-  }
-}
-
-fn ec_total_codewords(
-  version: Int,
-  ecc: ErrorCorrection,
-) -> Result(Int, EncodeError) {
-  lookup_by_ecc(ec_codewords_table, version, ecc)
-}
-
-pub fn ec_blocks(
-  version: Int,
-  ecc: ErrorCorrection,
-) -> Result(Int, EncodeError) {
+pub fn ec_blocks(version: Int, ecc: ErrorCorrection) -> Int {
   lookup_by_ecc(ec_blocks_table, version, ecc)
 }
 
-pub fn data_codewords(
-  version: Int,
-  ecc: ErrorCorrection,
-) -> Result(Int, EncodeError) {
-  case total_codewords(version), ec_total_codewords(version, ecc) {
-    Ok(total), Ok(ec) -> Ok(total - ec)
-    Error(error), _ -> Error(error)
-    _, Error(error) -> Error(error)
-  }
+pub fn data_codewords(version: Int, ecc: ErrorCorrection) -> Int {
+  total_codewords(version) - lookup_by_ecc(ec_codewords_table, version, ecc)
 }
 
-pub fn data_capacity_bits(
-  version: Int,
-  ecc: ErrorCorrection,
-) -> Result(Int, EncodeError) {
-  case data_codewords(version, ecc) {
-    Ok(codewords) -> Ok(codewords * 8)
-    Error(error) -> Error(error)
-  }
+pub fn data_capacity_bits(version: Int, ecc: ErrorCorrection) -> Int {
+  data_codewords(version, ecc) * 8
 }
 
-pub fn best_version_for_bits(
+/// The smallest version in `min_version..max_version` that holds
+/// `bits_needed`. The error reports the capacity of `max_version` when a
+/// larger version would do, and of version 40 when none would.
+pub fn smallest_for_bits(
   bits_needed: Int,
   ecc: ErrorCorrection,
   min_version: Int,
+  max_version: Int,
 ) -> Result(Int, EncodeError) {
-  do_best_version(bits_needed, ecc, min_version)
-}
-
-fn do_best_version(
-  bits_needed: Int,
-  ecc: ErrorCorrection,
-  candidate: Int,
-) -> Result(Int, EncodeError) {
-  case candidate > 40 {
-    True ->
-      case data_capacity_bits(40, ecc) {
-        Ok(bits_available) ->
-          Error(DataExceedsCapacity(bits_needed, bits_available))
-        Error(error) -> Error(error)
-      }
-    False ->
-      case data_capacity_bits(candidate, ecc) {
-        Ok(bits_available) ->
-          case bits_needed <= bits_available {
-            True -> Ok(candidate)
-            False -> do_best_version(bits_needed, ecc, candidate + 1)
-          }
-        Error(error) -> Error(error)
-      }
+  let fits = bits_needed <= data_capacity_bits(min_version, ecc)
+  case fits, min_version <= max_version {
+    True, True -> Ok(min_version)
+    True, False ->
+      Error(DataExceedsCapacity(
+        bits_needed,
+        data_capacity_bits(max_version, ecc),
+      ))
+    False, _ if min_version >= 40 ->
+      Error(DataExceedsCapacity(bits_needed, data_capacity_bits(40, ecc)))
+    False, _ ->
+      smallest_for_bits(bits_needed, ecc, min_version + 1, max_version)
   }
 }
 
-fn lookup_by_ecc(
-  table: List(Int),
-  version: Int,
-  ecc: ErrorCorrection,
-) -> Result(Int, EncodeError) {
-  case is_valid(version) {
-    False -> Error(InvalidVersion(version))
-    True -> {
-      let offset = { version - 1 } * 4 + ecc_index(ecc)
-      Ok(util.at_or(table, offset, default: 0))
-    }
-  }
+fn lookup_by_ecc(table: List(Int), version: Int, ecc: ErrorCorrection) -> Int {
+  util.at_or(table, { version - 1 } * 4 + ecc_index(ecc), default: 0)
 }
 
 fn ecc_index(ecc: ErrorCorrection) -> Int {
