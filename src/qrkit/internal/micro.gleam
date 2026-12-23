@@ -11,7 +11,7 @@ import gleam/result
 import qrkit/internal/bitstream
 import qrkit/internal/error.{
   type EncodeError, DataExceedsCapacity, ErrorCorrectionNotSupported,
-  InvalidVersion, UnsupportedCharacter,
+  UnsupportedCharacter,
 }
 import qrkit/internal/format_info
 import qrkit/internal/mask
@@ -27,11 +27,7 @@ import qrkit/internal/util
 
 const finder_size: Int = 7
 
-const min_version: Int = 1
-
 const max_version: Int = 4
-
-const format_xor_mask: Int = 0x4445
 
 const format_info_table: List(Int) = [
   0x4445, 0x4172, 0x4E2B, 0x4B1C, 0x55AE, 0x5099, 0x5FC0, 0x5AF7, 0x6793, 0x62A4,
@@ -67,7 +63,6 @@ pub fn encode(
   exact_version: Option(Int),
   preference: ModePreference,
 ) -> Result(matrix.Encoded, EncodeError) {
-  use _ <- result.try(validate_exact_version(exact_version))
   use _ <- result.try(validate_ecc(ecc))
   use #(chosen_version, segments) <- result.try(resolve_version(
     text,
@@ -75,27 +70,17 @@ pub fn encode(
     exact_version,
     preference,
   ))
-  use codewords <- result.try(create_codewords(segments, ecc, chosen_version))
-  case build_matrix(chosen_version, ecc, codewords) {
-    Ok(#(best_mask, final_matrix)) ->
-      Ok(matrix.encoded(final_matrix, version: chosen_version, mask: best_mask))
-    Error(error) -> Error(error)
-  }
-}
-
-fn validate_exact_version(
-  exact_version: Option(Int),
-) -> Result(Nil, EncodeError) {
-  case exact_version {
-    None -> Ok(Nil)
-    Some(value) -> validate_version(value)
-  }
+  use found <- result.try(symbol(chosen_version, ecc))
+  use codewords <- result.map(create_codewords(segments, chosen_version, found))
+  let #(best_mask, final_matrix) =
+    build_matrix(chosen_version, found, codewords)
+  matrix.encoded(final_matrix, version: chosen_version, mask: best_mask)
 }
 
 /// Resolve the version the encoder should use, with the segments measured
 /// for it (the mode indicator and character counts widen with the version).
 ///
-/// - When `exact_version` is `None`, walk versions from `min_version` upward
+/// - When `exact_version` is `None`, walk versions from M1 upward
 ///   and pick the first that fits the payload.
 /// - When `exact_version` is `Some(N)`, use exactly N: if N cannot encode the
 ///   characters, support the ECC level, or hold the payload, return the
@@ -107,7 +92,7 @@ fn resolve_version(
   preference: ModePreference,
 ) -> Result(#(Int, List(segment.Segment)), EncodeError) {
   case exact_version {
-    None -> do_find_version(text, ecc, preference, min_version)
+    None -> find_version(text, ecc, preference, 1)
     Some(n) -> check_version(text, ecc, preference, n)
   }
 }
@@ -143,9 +128,9 @@ fn segments_at(
     types.ForceByte -> Byte
     types.Auto -> mode.uniform(util.characters(text))
   }
-  let single = case mode_supported(single_mode, version) {
-    True -> Ok([segment.single(text, single_mode)])
-    False -> Error(unsupported_at(text, preference, version))
+  let single = case char_count_bits(single_mode, version) {
+    Ok(_) -> Ok([segment.single(text, single_mode)])
+    Error(Nil) -> Error(unsupported_at(text, preference, version))
   }
   case preference {
     types.ForceByte -> single
@@ -164,20 +149,14 @@ fn segments_at(
 
 fn header_bits(version: Int) -> fn(Mode) -> Result(Int, Nil) {
   fn(segment_mode) {
-    case char_count_bits_for_mode(segment_mode, version) {
-      Ok(count_bits) -> Ok(mode_indicator_bits(version) + count_bits)
-      Error(_) -> Error(Nil)
-    }
+    char_count_bits(segment_mode, version)
+    |> result.map(int.add(_, mode_indicator_bits(version)))
   }
 }
 
 fn segments_bits(segments: List(segment.Segment), version: Int) -> Int {
   list.fold(segments, 0, fn(acc, seg) {
-    let count_bits = case char_count_bits_for_mode(seg.mode, version) {
-      Ok(value) -> value
-      Error(_) -> 0
-    }
-    acc + mode_indicator_bits(version) + count_bits + seg.bits
+    acc + result.unwrap(header_bits(version)(seg.mode), 0) + seg.bits
   })
 }
 
@@ -193,9 +172,7 @@ fn unsupported_at(
   let encodable = case preference, version {
     types.ForceByte, _ -> fn(_) { False }
     types.Auto, 1 -> mode.is_numeric_char
-    types.Auto, _ -> fn(char) {
-      mode.is_numeric_char(char) || mode.is_alphanumeric_char(char)
-    }
+    types.Auto, _ -> mode.is_alphanumeric_char
   }
   first_unsupported_character(util.characters(text), 0, encodable)
 }
@@ -216,11 +193,8 @@ fn first_unsupported_character(
 }
 
 /// Return the side length of a Micro QR version (M1..M4 → 11..17).
-pub fn symbol_size(version: Int) -> Result(Int, EncodeError) {
-  case version >= min_version && version <= max_version {
-    True -> Ok(version * 2 + 9)
-    False -> Error(InvalidVersion(version))
-  }
+pub fn symbol_size(version: Int) -> Int {
+  version * 2 + 9
 }
 
 /// Return the maximum data-and-header bit capacity for `(version, ecc)`.
@@ -256,13 +230,6 @@ fn symbol(
   |> result.replace_error(ErrorCorrectionNotSupported(Micro, ecc))
 }
 
-fn validate_version(version: Int) -> Result(Nil, EncodeError) {
-  case version >= min_version && version <= max_version {
-    True -> Ok(Nil)
-    False -> Error(InvalidVersion(version))
-  }
-}
-
 fn validate_ecc(ecc: ErrorCorrection) -> Result(Nil, EncodeError) {
   case ecc {
     Low | Medium | Quartile -> Ok(Nil)
@@ -270,7 +237,7 @@ fn validate_ecc(ecc: ErrorCorrection) -> Result(Nil, EncodeError) {
   }
 }
 
-fn do_find_version(
+fn find_version(
   text: String,
   ecc: ErrorCorrection,
   preference: ModePreference,
@@ -281,13 +248,13 @@ fn do_find_version(
     False ->
       case check_version(text, ecc, preference, candidate) {
         Ok(found) -> Ok(found)
-        Error(_) -> do_find_version(text, ecc, preference, candidate + 1)
+        Error(_) -> find_version(text, ecc, preference, candidate + 1)
       }
   }
 }
 
 /// Build a `DataExceedsCapacity` error for the bailout case where no Micro QR
-/// version in `min_version..=max_version` accepts the payload at `ecc`. The
+/// version accepts the payload at `ecc`. The
 /// fields point at the M4 ceiling (every Micro QR mode is supported at M4) so
 /// the caller can see how far over the Micro-QR ceiling the input is.
 fn no_version_fits_error(
@@ -299,21 +266,8 @@ fn no_version_fits_error(
     Ok(segments) -> segments_bits(segments, max_version)
     Error(_) -> mode.utf8_byte_length(text) * 8
   }
-  let bits_available = case data_capacity_bits(max_version, ecc) {
-    Ok(value) -> value
-    Error(_) -> 0
-  }
+  let bits_available = data_capacity_bits(max_version, ecc) |> result.unwrap(0)
   DataExceedsCapacity(bits_needed, bits_available)
-}
-
-fn mode_supported(selected_mode: Mode, version: Int) -> Bool {
-  case version, selected_mode {
-    1, Numeric -> True
-    1, _ -> False
-    2, Numeric | 2, Alphanumeric -> True
-    2, _ -> False
-    _, _ -> True
-  }
 }
 
 /// Width of the mode indicator at `version` (M1 has none).
@@ -331,10 +285,7 @@ fn mode_indicator_value(selected_mode: Mode) -> Int {
 }
 
 /// Width of the character count indicator of `selected_mode` at `version`.
-pub fn char_count_bits_for_mode(
-  selected_mode: Mode,
-  version: Int,
-) -> Result(Int, Nil) {
+pub fn char_count_bits(selected_mode: Mode, version: Int) -> Result(Int, Nil) {
   case version, selected_mode {
     1, Numeric -> Ok(3)
     2, Numeric -> Ok(4)
@@ -351,127 +302,50 @@ pub fn char_count_bits_for_mode(
   }
 }
 
+/// The data codewords of `segments`, which `check_version` has measured to
+/// fit, then the error correction codewords.
 fn create_codewords(
   segments: List(segment.Segment),
-  ecc: ErrorCorrection,
   version: Int,
+  symbol: #(Int, Int, Int),
 ) -> Result(List(Int), EncodeError) {
-  use capacity <- result.try(data_capacity_bits(version, ecc))
-  use stream <- result.try(
+  let #(_, capacity, ec_count) = symbol
+  let indicator_bits = mode_indicator_bits(version)
+  use stream <- result.map(
     segment.append_segments(bitstream.new(), segments, fn(seg) {
-      char_count_bits_for_mode(seg.mode, version)
-      |> result.map(segment.Header(
+      segment.Header(
         mode_indicator_value(seg.mode),
-        mode_indicator_bits(version),
-        _,
-      ))
-      |> result.replace_error(
-        first_unsupported_character(util.characters(seg.data), seg.index, fn(_) {
-          False
-        }),
+        indicator_bits,
+        char_count_bits(seg.mode, version) |> result.unwrap(0),
       )
     }),
   )
-  let total_bits = bitstream.length_bits(stream)
-  case total_bits > capacity {
-    True -> Error(DataExceedsCapacity(total_bits, capacity))
-    False -> {
-      let terminator_bits = terminator_size(version, capacity - total_bits)
-      let with_terminator =
-        bitstream.append_bits(stream, 0, size: terminator_bits)
-      let padded = pad_to_capacity(with_terminator, version, ecc)
-      let data_bytes = bitstream.to_byte_list(padded)
-      use ec_bytes <- result.try(compute_ec(data_bytes, version, ecc))
-      Ok(list.append(data_bytes, ec_bytes))
-    }
-  }
-}
-
-fn terminator_size(version: Int, remaining: Int) -> Int {
-  let target = version * 2 + 1
-  case remaining < target {
-    True -> remaining
-    False -> target
-  }
-}
-
-fn pad_to_capacity(
-  stream: bitstream.BitStream,
-  version: Int,
-  ecc: ErrorCorrection,
-) -> bitstream.BitStream {
-  let aligned = bitstream.pad_to_byte_boundary(stream)
-  let data_bytes_count = case data_codewords(version, ecc) {
-    Ok(value) -> value
-    Error(_) -> 0
-  }
-  case has_half_codeword(version, ecc) {
-    // The final data codeword of M1, M3-L and M3-M holds only 4 bits, and
-    // ISO/IEC 18004 7.4.10 pads it with 0000: alternate pad codewords fill
-    // the full codewords, then the half codeword stays zero. A full 0xEC
-    // there would put 1100 into the error correction input that the symbol
-    // never carries, and a reader would see one codeword error.
-    True ->
-      bitstream.append_pad_codewords(aligned, until: data_bytes_count - 1)
-      |> pad_zero(data_bytes_count)
-    False -> bitstream.append_pad_codewords(aligned, until: data_bytes_count)
-  }
-}
-
-fn pad_zero(
-  stream: bitstream.BitStream,
-  target_bytes: Int,
-) -> bitstream.BitStream {
-  case bitstream.length_bits(stream) / 8 >= target_bytes {
-    True -> stream
-    False -> pad_zero(bitstream.append_byte(stream, 0), target_bytes)
-  }
-}
-
-/// Total number of full data codewords for `(version, ecc)`. Half-byte cases
-/// (M1-L, M3-L, M3-M) round up to the next byte; the half-codeword behaviour is
-/// applied during matrix placement.
-fn data_codewords(
-  version: Int,
-  ecc: ErrorCorrection,
-) -> Result(Int, EncodeError) {
-  case data_capacity_bits(version, ecc) {
-    Ok(bits) -> Ok({ bits + 7 } / 8)
-    Error(error) -> Error(error)
-  }
-}
-
-fn compute_ec(
-  data: List(Int),
-  version: Int,
-  ecc: ErrorCorrection,
-) -> Result(List(Int), EncodeError) {
-  case ec_codewords(version, ecc) {
-    Ok(degree) -> Ok(reed_solomon.encode(data, degree))
-    Error(error) -> Error(error)
-  }
-}
-
-/// M1, M3-L and M3-M end their data with a 4-bit codeword.
-fn has_half_codeword(version: Int, ecc: ErrorCorrection) -> Bool {
-  case version, ecc {
-    1, Low -> True
-    3, Low -> True
-    3, Medium -> True
-    _, _ -> False
-  }
+  let remaining = capacity - bitstream.length_bits(stream)
+  // The final data codeword of M1, M3-L and M3-M holds only 4 bits, and
+  // ISO/IEC 18004 7.4.10 pads it with 0000: alternate pad codewords fill the
+  // full codewords, then the half codeword stays zero. A full 0xEC there
+  // would put 1100 into the error correction input that the symbol never
+  // carries, and a reader would see one codeword error.
+  let padded =
+    stream
+    |> bitstream.append_bits(0, size: int.min(remaining, version * 2 + 1))
+    |> bitstream.pad_to_byte_boundary
+    |> bitstream.append_pad_codewords(until: capacity / 8)
+  let missing = capacity - bitstream.length_bits(padded)
+  let data =
+    bitstream.append_bits(padded, 0, size: int.max(missing, 0))
+    |> bitstream.pad_to_byte_boundary
+    |> bitstream.to_byte_list
+  list.append(data, reed_solomon.encode(data, ec_count))
 }
 
 /// The `(row, col)` of every data module of M`version`, in placement order.
 pub fn data_module_positions(version: Int) -> List(#(Int, Int)) {
-  case symbol_size(version) {
-    Ok(size) ->
-      matrix.data_positions(function_patterns(size), skip_column: None)
-    Error(_) -> []
-  }
+  matrix.data_positions(function_patterns(version), skip_column: None)
 }
 
-fn function_patterns(size: Int) -> matrix.Matrix {
+fn function_patterns(version: Int) -> matrix.Matrix {
+  let size = symbol_size(version)
   matrix.new(size, size)
   |> draw_finder
   |> draw_timing(size)
@@ -512,20 +386,16 @@ pub fn decode_format(bits: Int) -> Result(#(Int, ErrorCorrection, Int), Nil) {
 }
 
 fn build_matrix(
-  chosen_version: Int,
-  ecc: ErrorCorrection,
+  version: Int,
+  symbol: #(Int, Int, Int),
   codewords: List(Int),
-) -> Result(#(Int, matrix.Matrix), EncodeError) {
-  case symbol_size(chosen_version) {
-    Error(error) -> Error(error)
-    Ok(size) -> {
-      let with_data =
-        place_codewords(function_patterns(size), codewords, chosen_version, ecc)
-      let #(best_mask, masked) =
-        choose_best_mask(with_data, chosen_version, ecc, size)
-      Ok(#(best_mask, place_format_info(masked, chosen_version, ecc, best_mask)))
-    }
-  }
+) -> #(Int, matrix.Matrix) {
+  let #(number, data_bits, _) = symbol
+  let #(best_mask, masked) =
+    function_patterns(version)
+    |> place_codewords(codewords, data_bits)
+    |> choose_best_mask(number)
+  #(best_mask, place_format_info(masked, number, best_mask))
 }
 
 fn draw_finder(target: matrix.Matrix) -> matrix.Matrix {
@@ -572,76 +442,33 @@ fn reserve_format_info(target: matrix.Matrix) -> matrix.Matrix {
   })
 }
 
+/// Place `codewords`, whose data codewords hold `data_bits` bits: a half data
+/// codeword contributes only its high 4 bits (ISO/IEC 18004 §6.4.10).
 fn place_codewords(
   target: matrix.Matrix,
   codewords: List(Int),
-  version: Int,
-  ecc: ErrorCorrection,
+  data_bits: Int,
 ) -> matrix.Matrix {
-  let half = has_half_codeword(version, ecc)
-  let data_count = case data_codewords(version, ecc) {
-    Ok(value) -> value
-    Error(_) -> 0
-  }
-  let bits = codewords_to_bits(codewords, data_count, half, 0, [])
+  let #(data, rest) =
+    bitstream.bytes_to_bits(codewords) |> list.split(data_bits)
   matrix.write_bits(
     target,
     matrix.data_positions(target, skip_column: None),
-    bits,
+    list.append(data, list.drop(rest, data_bits % 8)),
   )
-}
-
-fn codewords_to_bits(
-  codewords: List(Int),
-  data_count: Int,
-  half_codeword: Bool,
-  index: Int,
-  acc: List(Bool),
-) -> List(Bool) {
-  case codewords {
-    [] -> list.reverse(acc)
-    [byte, ..rest] -> {
-      let bit_count = case half_codeword && index + 1 == data_count {
-        True -> 4
-        False -> 8
-      }
-      // Write bit_count bits starting from the high end (MSB first) so a half
-      // codeword contributes bits 7..4 — ISO/IEC 18004 §6.4.10.
-      let next_acc = append_byte_bits(byte, 7, bit_count, acc)
-      codewords_to_bits(rest, data_count, half_codeword, index + 1, next_acc)
-    }
-  }
-}
-
-fn append_byte_bits(
-  byte: Int,
-  bit_position: Int,
-  remaining: Int,
-  acc: List(Bool),
-) -> List(Bool) {
-  case remaining <= 0 {
-    True -> acc
-    False ->
-      append_byte_bits(byte, bit_position - 1, remaining - 1, [
-        util.bit_at(byte, bit_position),
-        ..acc
-      ])
-  }
 }
 
 /// Try the four Micro QR masks and keep the one with the highest Annex K
 /// score; the lowest mask number wins a tie.
 fn choose_best_mask(
   target: matrix.Matrix,
-  version: Int,
-  ecc: ErrorCorrection,
-  size: Int,
+  number: Int,
 ) -> #(Int, matrix.Matrix) {
   let evaluate = fn(candidate) {
     let placed =
       mask.apply_with(target, fn(row, col) { mask_at(candidate, row, col) })
-      |> place_format_info(version, ecc, candidate)
-    #(candidate, placed, micro_penalty(placed, size))
+      |> place_format_info(number, candidate)
+    #(candidate, placed, micro_penalty(placed))
   }
   let #(best_mask, best_matrix, _) =
     list.fold([1, 2, 3], evaluate(0), fn(best, candidate) {
@@ -667,8 +494,8 @@ pub fn mask_at(mask: Int, row: Int, col: Int) -> Bool {
 /// Annex K evaluation: count dark modules on the right column and bottom row
 /// of the symbol; pick the mask that maximises the score
 /// `min(rp1, rp2) * 16 + max(rp1, rp2)` (ISO/IEC 18004 §G.2 / Annex K).
-fn micro_penalty(target: matrix.Matrix, size: Int) -> Int {
-  let last = size - 1
+fn micro_penalty(target: matrix.Matrix) -> Int {
+  let last = matrix.width(target) - 1
   let dark_right = count_dark_edge(target, last, 1, last, True)
   let dark_bottom = count_dark_edge(target, last, 1, last, False)
   let high = case dark_right >= dark_bottom {
@@ -716,13 +543,13 @@ fn do_count_dark_edge(
   }
 }
 
+/// Write the format information of symbol number `number` and `mask`.
 fn place_format_info(
   target: matrix.Matrix,
-  version: Int,
-  ecc: ErrorCorrection,
+  number: Int,
   mask: Int,
 ) -> matrix.Matrix {
-  let bits = format_bits(version, ecc, mask)
+  let bits = util.at_or(format_info_table, number * 4 + mask, default: 0)
   let horizontal = place_horizontal_format(target, bits)
   place_vertical_format(horizontal, bits)
 }
@@ -741,14 +568,4 @@ fn place_vertical_format(target: matrix.Matrix, bits: Int) -> matrix.Matrix {
     let dark = util.bit_at(bits, 6 - index)
     matrix.set(acc, row, 8, dark, reserved: True)
   })
-}
-
-fn format_bits(version: Int, ecc: ErrorCorrection, mask: Int) -> Int {
-  case symbol(version, ecc) {
-    Ok(#(number, _, _)) -> {
-      let index = number * 4 + mask
-      util.at_or(format_info_table, index, default: format_xor_mask)
-    }
-    Error(_) -> format_xor_mask
-  }
 }

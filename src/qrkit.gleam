@@ -336,8 +336,6 @@ fn encode_error_from_internal(
   case error {
     internal_error.EmptyInput -> EmptyInput
     internal_error.InvalidVersion(requested:) -> InvalidVersion(requested:)
-    internal_error.InvalidEciDesignator(designator:) ->
-      InvalidEciDesignator(designator:)
     internal_error.DataExceedsCapacity(bits_needed:, bits_available:) ->
       DataExceedsCapacity(bits_needed:, bits_available:)
     internal_error.UnsupportedCharacter(at_index:, character:) ->

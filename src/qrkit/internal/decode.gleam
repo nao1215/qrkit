@@ -222,15 +222,12 @@ fn decode_standard(grid: Grid) -> Result(Decoded, DecodeError) {
     read_bits(grid, standard.data_module_positions(symbol_version), fn(r, c) {
       mask.mask_at(mask_number, r, c)
     })
-  let total = version.total_codewords(symbol_version) |> result.unwrap(0)
-  let data_count =
-    version.data_codewords(symbol_version, ecc) |> result.unwrap(0)
-  let blocks = version.ec_blocks(symbol_version, ecc) |> result.unwrap(1)
+  let total = version.total_codewords(symbol_version)
   use #(data, corrected) <- result.try(correct_blocks(
     bitstream.bits_to_bytes(list.take(bits, total * 8)),
     total,
-    data_count,
-    blocks,
+    version.data_codewords(symbol_version, ecc),
+    version.ec_blocks(symbol_version, ecc),
   ))
   use parsed <- result.try(parse(
     bitstream.bytes_to_bits(data),
@@ -271,7 +268,7 @@ fn decode_micro(grid: Grid) -> Result(Decoded, DecodeError) {
     micro.decode_format(micro.read_format(module(grid)))
     |> result.replace_error(UnreadableFormatInformation),
   )
-  case micro.symbol_size(symbol_version) == Ok(grid.width) {
+  case micro.symbol_size(symbol_version) == grid.width {
     False -> Error(UnreadableFormatInformation)
     True -> {
       let bits =
@@ -434,10 +431,7 @@ fn micro_profile(symbol_version: Int) -> Profile {
         _ -> Error(Nil)
       }
     },
-    count_bits: fn(m) {
-      micro.char_count_bits_for_mode(m, symbol_version)
-      |> result.replace_error(Nil)
-    },
+    count_bits: fn(m) { micro.char_count_bits(m, symbol_version) },
   )
 }
 

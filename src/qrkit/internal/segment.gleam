@@ -4,7 +4,7 @@ import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/result
 import qrkit/internal/bitstream
-import qrkit/internal/error.{type EncodeError, InvalidEciDesignator}
+import qrkit/internal/error.{type EncodeError}
 import qrkit/internal/mode
 import qrkit/internal/types.{
   type Mode, type ModePreference, Alphanumeric, Auto, Byte, ForceByte, Kanji,
@@ -33,9 +33,10 @@ pub fn optimise(
   version: Int,
   preference: ModePreference,
   kanji kanji: Bool,
-) -> Result(List(Segment), EncodeError) {
+) -> List(Segment) {
+  let single_byte = [single(text, Byte)]
   case preference {
-    ForceByte -> Ok([build_segment(Byte, text, 0)])
+    ForceByte -> single_byte
     Auto -> {
       let optimal =
         optimal_segments(util.characters(text), fn(m) {
@@ -44,7 +45,6 @@ pub fn optimise(
             _, _ -> { 4 + mode.char_count_bits(m, version) } * 6
           }
         })
-      let single_byte = [build_segment(Byte, text, 0)]
       // The search below weighs Numeric and Alphanumeric characters by their
       // average bit cost, so at segment boundaries it can be a few bits off
       // the exact length. Keep whole-payload Byte when that is shorter.
@@ -52,8 +52,8 @@ pub fn optimise(
         encoded_bits(optimal, version, None)
         <= encoded_bits(single_byte, version, None)
       {
-        True -> Ok(optimal)
-        False -> Ok(single_byte)
+        True -> optimal
+        False -> single_byte
       }
     }
   }
@@ -114,18 +114,16 @@ pub fn append_to_stream(
   version: Int,
   eci: Option(Int),
 ) -> Result(bitstream.BitStream, EncodeError) {
-  use with_eci <- result.try(case eci {
-    None -> Ok(stream)
-    Some(value) if value >= 0 && value <= 999_999 ->
-      Ok(append_eci(stream, value))
-    Some(value) -> Error(InvalidEciDesignator(value))
-  })
+  let with_eci = case eci {
+    None -> stream
+    Some(designator) -> append_eci(stream, designator)
+  }
   append_segments(with_eci, segments, fn(segment) {
-    Ok(Header(
+    Header(
       mode.mode_bits(segment.mode),
       4,
       mode.char_count_bits(segment.mode, version),
-    ))
+    )
   })
 }
 
@@ -134,23 +132,19 @@ pub fn append_to_stream(
 pub fn append_segments(
   stream: bitstream.BitStream,
   segments: List(Segment),
-  header: fn(Segment) -> Result(Header, EncodeError),
+  header: fn(Segment) -> Header,
 ) -> Result(bitstream.BitStream, EncodeError) {
   list.try_fold(segments, stream, fn(stream, segment) {
-    use Header(indicator, indicator_bits, count_bits) <- result.try(header(
-      segment,
-    ))
-    use payload <- result.try(mode.encode(
+    let Header(indicator, indicator_bits, count_bits) = header(segment)
+    use payload <- result.map(mode.encode(
       segment.data,
       segment.mode,
       at_index: segment.index,
     ))
-    Ok(
-      stream
-      |> bitstream.append_bits(indicator, size: indicator_bits)
-      |> bitstream.append_bits(segment.count, size: count_bits)
-      |> bitstream.append_bytes(payload),
-    )
+    stream
+    |> bitstream.append_bits(indicator, size: indicator_bits)
+    |> bitstream.append_bits(segment.count, size: count_bits)
+    |> bitstream.append_bytes(payload)
   })
 }
 
@@ -308,8 +302,8 @@ fn build_segment(current_mode: Mode, text: String, index: Int) -> Segment {
   )
 }
 
-/// The ECI header for `designator`, which `append_to_stream` has checked is
-/// in 0..999999.
+/// The ECI header for `designator`, which `qrkit` has checked is in
+/// 0..999999.
 fn append_eci(
   stream: bitstream.BitStream,
   designator: Int,

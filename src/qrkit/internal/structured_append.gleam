@@ -85,10 +85,7 @@ fn no_split_fits_error(
   max_version: Int,
   ecc: ErrorCorrection,
 ) -> EncodeError {
-  let bits_per_symbol = case version.data_capacity_bits(max_version, ecc) {
-    Ok(value) -> value
-    Error(_) -> 0
-  }
+  let bits_per_symbol = version.data_capacity_bits(max_version, ecc)
   let payload_bits = bit_array.byte_size(bit_array.from_string(data)) * 8
   let bits_available =
     max_symbols * { bits_per_symbol - structured_append_header_bits }
@@ -205,8 +202,5 @@ fn take_chars(
 }
 
 fn ceil_div(numerator: Int, denominator: Int) -> Int {
-  case denominator <= 0 {
-    True -> numerator
-    False -> { numerator + denominator - 1 } / denominator
-  }
+  { numerator + denominator - 1 } / denominator
 }

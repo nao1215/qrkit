@@ -380,13 +380,10 @@ fn gf_multiply(a: Int, b: Int) -> Int {
   }
 }
 
-/// alpha^exponent for any integer exponent.
+/// alpha^exponent for an exponent of 0 or more. Blocks hold at most 255
+/// codewords, so every exponent here is.
 fn gf_exp(exponent: Int) -> Int {
-  let reduced = exponent % 255
-  case reduced < 0 {
-    True -> table_at(exp_table, reduced + 255)
-    False -> table_at(exp_table, reduced)
-  }
+  table_at(exp_table, exponent % 255)
 }
 
 fn table_at(table: BitArray, index: Int) -> Int {

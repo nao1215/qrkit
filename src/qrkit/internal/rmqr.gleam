@@ -12,7 +12,6 @@ import gleam/result
 import qrkit/internal/bitstream
 import qrkit/internal/error.{
   type EncodeError, DataExceedsCapacity, ErrorCorrectionNotSupported,
-  InvalidVersion,
 }
 import qrkit/internal/format_info
 import qrkit/internal/mask
@@ -110,7 +109,7 @@ const format_info_right: List(Int) = [
   0x18D6A, 0x1924F, 0x1AC05, 0x1B320, 0x1CFB4, 0x1D091, 0x1EEDB, 0x1F1FE,
 ]
 
-// Indices into rmqr_table_d1 — alignment column centres per width (5 rows × 4)
+// Alignment column centres per width (5 rows of 4, 0 is unused).
 const alignment_columns: List(Int) = [
   21, 0, 0, 0, 19, 39, 0, 0, 25, 51, 0, 0, 23, 49, 75, 0, 27, 55, 83, 111,
 ]
@@ -156,11 +155,7 @@ fn resolve_version(
 ) -> Result(#(Int, List(segment.Segment)), EncodeError) {
   case exact_version {
     None -> find_version(text, ecc, preference, search_order(priority))
-    Some(value) ->
-      case value < 1 || value > total_versions {
-        True -> Error(InvalidVersion(value))
-        False -> check_version(text, ecc, preference, value - 1)
-      }
+    Some(value) -> check_version(text, ecc, preference, value - 1)
   }
 }
 
@@ -312,53 +307,29 @@ fn mode_indicator(selected_mode: Mode) -> Int {
   }
 }
 
+/// The data codewords of `segments`, which `check_version` has measured to
+/// fit, padded to the capacity and interleaved with their error correction.
 fn create_codewords(
   segments: List(segment.Segment),
   ecc: ErrorCorrection,
   index: Int,
 ) -> Result(List(Int), EncodeError) {
   let capacity = data_capacity_bits(index, ecc)
-  use stream <- result.try(
+  use stream <- result.map(
     segment.append_segments(bitstream.new(), segments, fn(seg) {
-      Ok(segment.Header(
-        mode_indicator(seg.mode),
-        3,
-        lookup_cci(seg.mode, index),
-      ))
+      segment.Header(mode_indicator(seg.mode), 3, lookup_cci(seg.mode, index))
     }),
   )
-  let stream = append_terminator(stream, capacity)
-  case bitstream.length_bits(stream) > capacity {
-    True -> Error(DataExceedsCapacity(bitstream.length_bits(stream), capacity))
-    False -> {
-      let aligned = bitstream.pad_to_byte_boundary(stream)
-      let padded =
-        bitstream.append_pad_codewords(
-          aligned,
-          until: data_codewords(index, ecc),
-        )
-      Ok(reed_solomon.encode_interleaved(
-        bitstream.to_byte_list(padded),
-        total_codewords: lookup_int(total_codewords_table, index),
-        blocks: ec_block_count(index, ecc),
-      ))
-    }
-  }
-}
-
-fn append_terminator(
-  stream: bitstream.BitStream,
-  capacity: Int,
-) -> bitstream.BitStream {
   let remaining = capacity - bitstream.length_bits(stream)
-  let bits = case remaining < 3 {
-    True -> remaining
-    False -> 3
-  }
-  case bits <= 0 {
-    True -> stream
-    False -> bitstream.append_bits(stream, 0, size: bits)
-  }
+  stream
+  |> bitstream.append_bits(0, size: int.min(remaining, 3))
+  |> bitstream.pad_to_byte_boundary
+  |> bitstream.append_pad_codewords(until: data_codewords(index, ecc))
+  |> bitstream.to_byte_list
+  |> reed_solomon.encode_interleaved(
+    total_codewords: lookup_int(total_codewords_table, index),
+    blocks: ec_block_count(index, ecc),
+  )
 }
 
 fn build_matrix(
@@ -572,10 +543,7 @@ fn draw_separator(
     False -> with_right
     True ->
       int.range(from: 0, to: 8, with: with_right, run: fn(acc, col) {
-        case col >= h_size {
-          True -> acc
-          False -> matrix.set(acc, 7, col, False, reserved: True)
-        }
+        matrix.set(acc, 7, col, False, reserved: True)
       })
   }
 }
