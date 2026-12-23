@@ -104,57 +104,39 @@ pub fn encode_interleaved(
   blocks blocks: Int,
 ) -> List(Int) {
   let data_codewords = list.length(data)
-  let blocks_in_group2 = total_codewords % blocks
-  let blocks_in_group1 = blocks - blocks_in_group2
-  let data_codewords_in_group1 = data_codewords / blocks
-  let ec_count = total_codewords / blocks - data_codewords_in_group1
-  let data_blocks =
-    split_into_blocks(
-      data,
-      blocks_in_group1,
-      data_codewords_in_group1,
-      blocks_in_group2,
-      data_codewords_in_group1 + 1,
-      [],
-    )
+  let ec_count = ec_codewords_per_block(total_codewords, data_codewords, blocks)
+  let #(_, data_blocks) =
+    block_sizes(total_codewords, data_codewords, blocks)
+    |> list.map_fold(data, fn(rest, size) {
+      let #(block, rest) = list.split(rest, size)
+      #(rest, block)
+    })
   let generator = generator_polynomial(ec_count)
   let ec_blocks = list.map(data_blocks, remainder(_, generator))
   list.append(interleave_lists(data_blocks), interleave_lists(ec_blocks))
 }
 
-fn split_into_blocks(
-  bytes: List(Int),
-  group1_count: Int,
-  group1_size: Int,
-  group2_count: Int,
-  group2_size: Int,
-  acc: List(List(Int)),
-) -> List(List(Int)) {
-  case group1_count > 0, group2_count > 0 {
-    True, _ -> {
-      let #(head, tail) = list.split(bytes, group1_size)
-      split_into_blocks(
-        tail,
-        group1_count - 1,
-        group1_size,
-        group2_count,
-        group2_size,
-        [head, ..acc],
-      )
-    }
-    False, True -> {
-      let #(head, tail) = list.split(bytes, group2_size)
-      split_into_blocks(
-        tail,
-        group1_count,
-        group1_size,
-        group2_count - 1,
-        group2_size,
-        [head, ..acc],
-      )
-    }
-    False, False -> list.reverse(acc)
-  }
+/// How many data codewords each block holds, in block order.
+fn block_sizes(
+  total_codewords: Int,
+  data_codewords: Int,
+  blocks: Int,
+) -> List(Int) {
+  let size = data_codewords / blocks
+  let longer_blocks = total_codewords % blocks
+  list.append(
+    list.repeat(size, blocks - longer_blocks),
+    list.repeat(size + 1, longer_blocks),
+  )
+}
+
+/// Every block of a symbol has the same number of error-correction codewords.
+pub fn ec_codewords_per_block(
+  total_codewords: Int,
+  data_codewords: Int,
+  blocks: Int,
+) -> Int {
+  total_codewords / blocks - data_codewords / blocks
 }
 
 /// Read `blocks` column by column, skipping blocks that are exhausted.
@@ -171,14 +153,8 @@ pub fn deinterleave(
   data_codewords data_codewords: Int,
   blocks blocks: Int,
 ) -> List(List(Int)) {
-  let blocks_in_group2 = total_codewords % blocks
-  let data1 = data_codewords / blocks
-  let ec_count = total_codewords / blocks - data1
-  let sizes =
-    list.append(
-      list.repeat(data1, blocks - blocks_in_group2),
-      list.repeat(data1 + 1, blocks_in_group2),
-    )
+  let ec_count = ec_codewords_per_block(total_codewords, data_codewords, blocks)
+  let sizes = block_sizes(total_codewords, data_codewords, blocks)
   let #(data_part, ec_part) = list.split(codewords, data_codewords)
   let data_blocks = distribute(data_part, sizes)
   let ec_blocks = distribute(ec_part, list.repeat(ec_count, blocks))

@@ -180,7 +180,7 @@ fn optimal_segments(
             ..back
           ])
         })
-      let #(last, _) = argmin(costs)
+      let #(last, _) = list.zip(modes, costs) |> cheapest(Byte)
       let char_modes = trace_back(back, last, [last])
       group_segments(list.zip(chars, char_modes), 0, [], None)
     }
@@ -202,17 +202,13 @@ fn cheapest_entry(
       False -> #(from, add(cost, header(target)))
     }
   })
-  |> list.fold(#(target, unreachable), fn(best, entry) {
-    case entry.1 < best.1 {
-      True -> entry
-      False -> best
-    }
-  })
+  |> cheapest(target)
 }
 
-fn argmin(costs: List(Int)) -> #(Mode, Int) {
-  list.zip(modes, costs)
-  |> list.fold(#(Byte, unreachable), fn(best, entry) {
+/// The first of `costs` with the lowest cost, or `default` when none is
+/// reachable.
+fn cheapest(costs: List(#(Mode, Int)), default: Mode) -> #(Mode, Int) {
+  list.fold(costs, #(default, unreachable), fn(best, entry) {
     case entry.1 < best.1 {
       True -> entry
       False -> best
@@ -293,11 +289,12 @@ fn add(left: Int, right: Int) -> Int {
 }
 
 fn build_segment(current_mode: Mode, text: String, index: Int) -> Segment {
+  let count = mode.character_count(text, current_mode)
   Segment(
     current_mode,
     text,
-    mode.character_count(text, current_mode),
-    mode.data_bits_length(text, current_mode),
+    count,
+    mode.data_bits_length(count, current_mode),
     index,
   )
 }

@@ -38,13 +38,22 @@ pub fn bool_to_int(value: Bool) -> Int {
   }
 }
 
-/// Surround `rows` with `margin` light modules on every side.
-pub fn pad_rows(rows: List(List(Bool)), margin: Int) -> List(List(Bool)) {
-  let width = case rows {
+/// The length of the first of `rows`, or 0 when there is none.
+pub fn row_width(rows: List(List(Bool))) -> Int {
+  case rows {
     [first, ..] -> list.length(first)
     [] -> 0
   }
-  let padded_row = list.repeat(False, width + margin * 2)
+}
+
+/// `numerator / denominator` rounded up, for a positive `denominator`.
+pub fn divide_up(numerator: Int, denominator: Int) -> Int {
+  { numerator + denominator - 1 } / denominator
+}
+
+/// Surround `rows` with `margin` light modules on every side.
+pub fn pad_rows(rows: List(List(Bool)), margin: Int) -> List(List(Bool)) {
+  let padded_row = list.repeat(False, row_width(rows) + margin * 2)
   let body =
     rows
     |> list.map(fn(row) {

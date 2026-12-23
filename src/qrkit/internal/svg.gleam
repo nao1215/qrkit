@@ -4,6 +4,7 @@ import gleam/int
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import qrkit/internal/util
 
 /// Render `rows` as an SVG document: `module_size` px per module, a quiet
 /// zone of `margin` modules, dark modules filled with `dark_color`, and a
@@ -16,11 +17,7 @@ pub fn render(
   dark_color dark_color: String,
   light_color light_color: Option(String),
 ) -> String {
-  let width = case rows {
-    [first, ..] -> list.length(first)
-    [] -> 0
-  }
-  let total_width = { width + margin * 2 } * module_size
+  let total_width = { util.row_width(rows) + margin * 2 } * module_size
   let total_height = { list.length(rows) + margin * 2 } * module_size
   let background_tag = case light_color {
     Some(light_color) ->

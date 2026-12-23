@@ -463,51 +463,14 @@ pub fn mask_at(mask: Int, row: Int, col: Int) -> Bool {
 /// `min(rp1, rp2) * 16 + max(rp1, rp2)` (ISO/IEC 18004 §G.2 / Annex K).
 fn micro_penalty(target: matrix.Matrix) -> Int {
   let last = matrix.width(target) - 1
-  let dark_right = count_dark_edge(target, last, 1, last, True)
-  let dark_bottom = count_dark_edge(target, last, 1, last, False)
-  let high = case dark_right >= dark_bottom {
-    True -> dark_right
-    False -> dark_bottom
-  }
-  let low = case dark_right >= dark_bottom {
-    True -> dark_bottom
-    False -> dark_right
-  }
-  low * 16 + high
-}
-
-fn count_dark_edge(
-  target: matrix.Matrix,
-  axis: Int,
-  from: Int,
-  to: Int,
-  vertical: Bool,
-) -> Int {
-  do_count_dark_edge(target, axis, from, to, vertical, 0)
-}
-
-fn do_count_dark_edge(
-  target: matrix.Matrix,
-  axis: Int,
-  current: Int,
-  to: Int,
-  vertical: Bool,
-  acc: Int,
-) -> Int {
-  case current > to {
-    True -> acc
-    False -> {
-      let dark = case vertical {
-        True -> matrix.get(target, current, axis)
-        False -> matrix.get(target, axis, current)
-      }
-      let next_acc = case dark {
-        True -> acc + 1
-        False -> acc
-      }
-      do_count_dark_edge(target, axis, current + 1, to, vertical, next_acc)
-    }
-  }
+  let #(right, bottom) =
+    int.range(from: 1, to: last + 1, with: #(0, 0), run: fn(acc, index) {
+      #(
+        acc.0 + util.bool_to_int(matrix.get(target, index, last)),
+        acc.1 + util.bool_to_int(matrix.get(target, last, index)),
+      )
+    })
+  int.min(right, bottom) * 16 + int.max(right, bottom)
 }
 
 /// Write the format information of symbol number `number` and `mask`.

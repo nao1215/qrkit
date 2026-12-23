@@ -327,60 +327,19 @@ fn alignment_positions(chosen_version: Int) -> List(#(Int, Int)) {
       let count = chosen_version / 7 + 2
       let step = case size == 145 {
         True -> 26
-        False -> ceil_div(size - 13, 2 * count - 2) * 2
+        False -> util.divide_up(size - 13, 2 * count - 2) * 2
       }
-      let coords = alignment_row_col_coords(size, count, step, [6])
-      expand_alignment_coords(coords, coords, size, [])
+      let coords =
+        int.range(from: 0, to: count - 1, with: [6], run: fn(acc, index) {
+          [size - 7 - index * step, ..acc]
+        })
+      list.flat_map(coords, fn(row) {
+        list.map(coords, fn(col) { #(row, col) })
+      })
+      |> list.filter(fn(position) {
+        !finder_overlap(position.0, position.1, size)
+      })
     }
-  }
-}
-
-fn alignment_row_col_coords(
-  size: Int,
-  count: Int,
-  step: Int,
-  acc: List(Int),
-) -> List(Int) {
-  case list.length(acc) >= count {
-    True -> acc
-    False -> {
-      let value = size - 7 - { list.length(acc) - 1 } * step
-      alignment_row_col_coords(size, count, step, list.append(acc, [value]))
-    }
-  }
-}
-
-fn expand_alignment_coords(
-  rows: List(Int),
-  cols: List(Int),
-  size: Int,
-  acc: List(#(Int, Int)),
-) -> List(#(Int, Int)) {
-  case rows {
-    [] -> acc
-    [row, ..rest] ->
-      expand_alignment_coords(
-        rest,
-        cols,
-        size,
-        expand_alignment_row(row, cols, size, acc),
-      )
-  }
-}
-
-fn expand_alignment_row(
-  row: Int,
-  cols: List(Int),
-  size: Int,
-  acc: List(#(Int, Int)),
-) -> List(#(Int, Int)) {
-  case cols {
-    [] -> acc
-    [col, ..rest] ->
-      case finder_overlap(row, col, size) {
-        True -> expand_alignment_row(row, rest, size, acc)
-        False -> expand_alignment_row(row, rest, size, [#(row, col), ..acc])
-      }
   }
 }
 
@@ -391,8 +350,4 @@ fn finder_overlap(row: Int, col: Int, size: Int) -> Bool {
   { row == 6 && col == 6 }
   || { row == 6 && col == corner }
   || { row == corner && col == 6 }
-}
-
-fn ceil_div(numerator: Int, denominator: Int) -> Int {
-  { numerator + denominator - 1 } / denominator
 }

@@ -8,6 +8,7 @@ import gleam/bit_array
 import gleam/int
 import gleam/list
 import gleam/option.{None}
+import gleam/result
 import gleam/string
 import qrkit/internal/bitstream
 import qrkit/internal/error.{
@@ -39,16 +40,10 @@ pub fn encode(
   }
 }
 
-/// Compute the parity byte (XOR of all UTF-8 bytes of `data`).
-fn parity_of(data: String) -> Int {
-  parity_of_bits(bit_array.from_string(data), 0)
-}
-
-fn parity_of_bits(bytes: BitArray, acc: Int) -> Int {
+/// The parity byte: the XOR of every byte of the whole message.
+fn parity_of(bytes: BitArray, acc: Int) -> Int {
   case bytes {
-    <<>> -> acc
-    <<byte:size(8), rest:bits>> ->
-      parity_of_bits(rest, int.bitwise_exclusive_or(acc, byte))
+    <<byte, rest:bytes>> -> parity_of(rest, int.bitwise_exclusive_or(acc, byte))
     _ -> acc
   }
 }
@@ -61,12 +56,9 @@ fn find_split(
 ) -> Result(List(matrix.Encoded), EncodeError) {
   case total > max_symbols {
     True -> Error(no_split_fits_error(data, max_version, ecc))
-    False -> {
-      case encode_shards(data, total, max_version, ecc) {
-        Ok(encodes) -> Ok(encodes)
-        Error(_) -> find_split(data, max_version, ecc, total + 1)
-      }
-    }
+    False ->
+      encode_shards(data, total, max_version, ecc)
+      |> result.lazy_or(fn() { find_split(data, max_version, ecc, total + 1) })
   }
 }
 
@@ -102,54 +94,17 @@ fn encode_shards(
 ) -> Result(List(matrix.Encoded), EncodeError) {
   case total {
     1 ->
-      case
-        standard.encode_prefixed(data, ecc, 1, max_version, None, Auto, <<>>)
-      {
-        Ok(encoded) -> Ok([encoded])
-        Error(error) -> Error(error)
-      }
-    _ ->
-      encode_multiple_shards(
-        split_string(data, total),
-        data,
-        total,
-        max_version,
-        ecc,
-        0,
-        [],
-      )
-  }
-}
-
-fn encode_multiple_shards(
-  chunks: List(String),
-  data: String,
-  total: Int,
-  max_version: Int,
-  ecc: ErrorCorrection,
-  index: Int,
-  acc: List(matrix.Encoded),
-) -> Result(List(matrix.Encoded), EncodeError) {
-  case chunks {
-    [] -> Ok(list.reverse(acc))
-    [chunk, ..rest] -> {
-      let parity = parity_of(data)
-      let header = build_header(index, total, parity)
-      case
-        standard.encode_prefixed(chunk, ecc, 1, max_version, None, Auto, header)
-      {
-        Ok(encoded) ->
-          encode_multiple_shards(
-            rest,
-            data,
-            total,
-            max_version,
-            ecc,
-            index + 1,
-            [encoded, ..acc],
-          )
-        Error(error) -> Error(error)
-      }
+      standard.encode_prefixed(data, ecc, 1, max_version, None, Auto, <<>>)
+      |> result.map(list.wrap)
+    _ -> {
+      let parity = parity_of(bit_array.from_string(data), 0)
+      split_string(data, total)
+      |> list.index_map(fn(shard, index) { #(shard, index) })
+      |> list.try_map(fn(entry) {
+        let #(shard, index) = entry
+        let header = build_header(index, total, parity)
+        standard.encode_prefixed(shard, ecc, 1, max_version, None, Auto, header)
+      })
     }
   }
 }
@@ -179,28 +134,12 @@ fn do_split(
     0 -> list.reverse(acc)
     1 -> list.reverse([string.concat(chars), ..acc])
     _ -> {
-      let take_count = ceil_div(remaining_chars, remaining_parts)
-      let #(taken, rest) = take_chars(chars, take_count, [])
+      let take_count = util.divide_up(remaining_chars, remaining_parts)
+      let #(taken, rest) = list.split(chars, take_count)
       do_split(rest, remaining_parts - 1, remaining_chars - take_count, [
         string.concat(taken),
         ..acc
       ])
     }
   }
-}
-
-fn take_chars(
-  chars: List(String),
-  count: Int,
-  acc: List(String),
-) -> #(List(String), List(String)) {
-  case chars, count {
-    rest, 0 -> #(list.reverse(acc), rest)
-    [], _ -> #(list.reverse(acc), [])
-    [first, ..rest], _ -> take_chars(rest, count - 1, [first, ..acc])
-  }
-}
-
-fn ceil_div(numerator: Int, denominator: Int) -> Int {
-  { numerator + denominator - 1 } / denominator
 }

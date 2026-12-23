@@ -535,8 +535,8 @@ fn reserve_format_info(
   })
 }
 
-/// The rightmost column and the leftmost one hold only timing modules, so the
-/// column pairs start one column in.
+/// The rightmost column holds only timing modules, so the column pairs start
+/// one column in.
 fn data_positions(target: matrix.Matrix) -> List(#(Int, Int)) {
   matrix.data_positions(
     target,

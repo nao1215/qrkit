@@ -82,10 +82,7 @@ pub fn render(
   light_color light_color: Option(String),
 ) -> BitArray {
   let rows = util.pad_rows(rows, margin)
-  let width = case rows {
-    [first, ..] -> list.length(first) * module_size
-    [] -> 0
-  }
+  let width = util.row_width(rows) * module_size
   let height = list.length(rows) * module_size
   // Every module row becomes `module_size` identical scanlines.
   let image_data =
@@ -125,38 +122,37 @@ fn parse_css_rgb(
     False -> default
     True -> {
       let hex = string.drop_start(css, 1)
+      let channel = fn(at) { string.slice(hex, at, 2) }
+      let short_channel = fn(at) { string.repeat(string.slice(hex, at, 1), 2) }
       case string.length(hex) {
-        3 -> parse_short_hex(hex, default)
-        6 -> parse_long_hex(hex, default)
-        8 -> parse_long_hex(string.slice(hex, 0, 6), default)
+        3 ->
+          parse_channels(
+            short_channel(0),
+            short_channel(1),
+            short_channel(2),
+            default,
+          )
+        6 | 8 -> parse_channels(channel(0), channel(2), channel(4), default)
         _ -> default
       }
     }
   }
 }
 
-fn parse_short_hex(hex: String, default: #(Int, Int, Int)) -> #(Int, Int, Int) {
-  let r = string.slice(hex, 0, 1)
-  let g = string.slice(hex, 1, 1)
-  let b = string.slice(hex, 2, 1)
-  case parse_hex_byte(r <> r), parse_hex_byte(g <> g), parse_hex_byte(b <> b) {
-    Ok(rv), Ok(gv), Ok(bv) -> #(rv, gv, bv)
+fn parse_channels(
+  red: String,
+  green: String,
+  blue: String,
+  default: #(Int, Int, Int),
+) -> #(Int, Int, Int) {
+  case
+    int.base_parse(red, 16),
+    int.base_parse(green, 16),
+    int.base_parse(blue, 16)
+  {
+    Ok(red), Ok(green), Ok(blue) -> #(red, green, blue)
     _, _, _ -> default
   }
-}
-
-fn parse_long_hex(hex: String, default: #(Int, Int, Int)) -> #(Int, Int, Int) {
-  let r = string.slice(hex, 0, 2)
-  let g = string.slice(hex, 2, 2)
-  let b = string.slice(hex, 4, 2)
-  case parse_hex_byte(r), parse_hex_byte(g), parse_hex_byte(b) {
-    Ok(rv), Ok(gv), Ok(bv) -> #(rv, gv, bv)
-    _, _, _ -> default
-  }
-}
-
-fn parse_hex_byte(s: String) -> Result(Int, Nil) {
-  int.base_parse(s, 16)
 }
 
 /// One scanline: filter type 0, then one bit per pixel (0 is the dark

@@ -28,6 +28,7 @@ import qrkit/internal/types.{
   type ErrorCorrection, type Mode, type Symbol, Alphanumeric, Byte, Kanji,
   Numeric,
 }
+import qrkit/internal/util
 import qrkit/internal/version
 
 pub type StructuredAppend {
@@ -50,22 +51,17 @@ pub type Decoded {
 /// Decode a symbol given as rows of modules, `True` for dark.
 pub fn decode(rows: List(List(Bool))) -> Result(Decoded, DecodeError) {
   let trimmed = trim_quiet_zone(rows)
-  case dimensions(trimmed) {
-    Error(error) -> Error(error)
-    Ok(#(width, height)) -> {
-      let other_orientations = case width == height {
-        True -> square_orientations(trimmed)
-        False -> rectangular_orientations(trimmed)
-      }
-      first_success(trimmed, other_orientations, fn(candidate) {
-        decode_grid(Grid(
-          width_of(candidate),
-          list.length(candidate),
-          dark_set(candidate),
-        ))
-      })
-    }
+  use #(width, height) <- result.try(dimensions(trimmed))
+  let other_orientations = case width == height {
+    True -> square_orientations(trimmed)
+    False -> rectangular_orientations(trimmed)
   }
+  use candidate <- first_success(trimmed, other_orientations)
+  decode_grid(Grid(
+    util.row_width(candidate),
+    list.length(candidate),
+    dark_set(candidate),
+  ))
 }
 
 // --- Geometry --------------------------------------------------------------
@@ -79,7 +75,7 @@ fn module(grid: Grid) -> fn(Int, Int) -> Bool {
 }
 
 fn dark_set(rows: List(List(Bool))) -> set.Set(Int) {
-  let width = width_of(rows)
+  let width = util.row_width(rows)
   list.index_fold(rows, set.new(), fn(acc, row, r) {
     list.index_fold(row, acc, fn(acc2, dark, c) {
       case dark {
@@ -90,15 +86,8 @@ fn dark_set(rows: List(List(Bool))) -> set.Set(Int) {
   })
 }
 
-fn width_of(rows: List(List(Bool))) -> Int {
-  case rows {
-    [first, ..] -> list.length(first)
-    [] -> 0
-  }
-}
-
 fn dimensions(rows: List(List(Bool))) -> Result(#(Int, Int), DecodeError) {
-  let width = width_of(rows)
+  let width = util.row_width(rows)
   let height = list.length(rows)
   case width > 0 && list.all(rows, fn(row) { list.length(row) == width }) {
     True -> Ok(#(width, height))
@@ -108,16 +97,11 @@ fn dimensions(rows: List(List(Bool))) -> Result(#(Int, Int), DecodeError) {
 
 fn trim_quiet_zone(rows: List(List(Bool))) -> List(List(Bool)) {
   let light = fn(row) { !list.any(row, fn(dark) { dark }) }
-  let trimmed_rows =
-    rows
-    |> list.drop_while(light)
-    |> list.reverse
-    |> list.drop_while(light)
-    |> list.reverse
-  case trimmed_rows {
-    [] -> []
-    _ -> list.transpose(list.transpose(trimmed_rows) |> trim_rows(light))
-  }
+  rows
+  |> trim_rows(light)
+  |> list.transpose
+  |> trim_rows(light)
+  |> list.transpose
 }
 
 fn trim_rows(
@@ -163,7 +147,7 @@ fn rectangular_orientations(rows: List(List(Bool))) -> List(List(List(Bool))) {
       flip_vertical(wide),
     ]
   }
-  case list.length(rows) > width_of(rows) {
+  case list.length(rows) > util.row_width(rows) {
     True -> {
       let wide = list.transpose(rows)
       [wide, ..flips(wide)]
@@ -355,7 +339,7 @@ fn correct_blocks(
   data_count: Int,
   blocks: Int,
 ) -> Result(#(List(Int), Int), DecodeError) {
-  let ec_count = total / blocks - data_count / blocks
+  let ec_count = reed_solomon.ec_codewords_per_block(total, data_count, blocks)
   reed_solomon.deinterleave(
     codewords,
     total_codewords: total,
@@ -606,14 +590,13 @@ fn read_numeric(
   case count {
     0 -> Ok(#(acc, bits))
     _ -> {
-      let #(digits, width) = case count {
-        1 -> #(1, 4)
-        2 -> #(2, 7)
-        _ -> #(3, 10)
+      let #(digits, width, limit) = case count {
+        1 -> #(1, 4, 10)
+        2 -> #(2, 7, 100)
+        _ -> #(3, 10, 1000)
       }
       // A plain case rather than `use`, so the loop stays a tail call and a
       // long segment does not grow the JavaScript stack.
-      let limit = power_of_ten(digits)
       case take_int(bits, width) {
         Error(error) -> Error(error)
         Ok(#(value, _)) if value >= limit -> Error(MalformedData)
@@ -625,14 +608,6 @@ fn read_numeric(
           )
       }
     }
-  }
-}
-
-fn power_of_ten(digits: Int) -> Int {
-  case digits {
-    1 -> 10
-    2 -> 100
-    _ -> 1000
   }
 }
 
@@ -787,24 +762,25 @@ fn shift_jis_text(bytes: List(Int), acc: String) -> String {
     [lead, trail, ..rest]
       if { lead >= 0x81 && lead <= 0x9F } || { lead >= 0xE0 && lead <= 0xEF }
     -> {
-      let char = case mode.sjis_to_codepoint(lead * 256 + trail) {
-        Ok(cp) -> result.unwrap(codepoint_string(cp), "\u{FFFD}")
-        Error(Nil) -> "\u{FFFD}"
-      }
-      shift_jis_text(rest, acc <> char)
+      let character =
+        mode.sjis_to_codepoint(lead * 256 + trail)
+        |> result.unwrap(0xFFFD)
+        |> codepoint_or_replacement
+      shift_jis_text(rest, acc <> character)
     }
     [byte, ..rest] if byte >= 0xA1 && byte <= 0xDF ->
       shift_jis_text(
         rest,
-        acc <> result.unwrap(codepoint_string(0xFF61 + byte - 0xA1), "\u{FFFD}"),
+        acc <> codepoint_or_replacement(0xFF61 + byte - 0xA1),
       )
     [byte, ..rest] if byte < 0x80 ->
-      shift_jis_text(
-        rest,
-        acc <> result.unwrap(codepoint_string(byte), "\u{FFFD}"),
-      )
+      shift_jis_text(rest, acc <> codepoint_or_replacement(byte))
     [_, ..rest] -> shift_jis_text(rest, acc <> "\u{FFFD}")
   }
+}
+
+fn codepoint_or_replacement(codepoint: Int) -> String {
+  codepoint_string(codepoint) |> result.unwrap("\u{FFFD}")
 }
 
 fn read_eci(bits: List(Bool)) -> Result(#(Int, List(Bool)), DecodeError) {

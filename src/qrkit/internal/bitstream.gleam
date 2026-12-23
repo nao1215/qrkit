@@ -13,7 +13,7 @@ pub fn new() -> BitStream {
   BitStream([], 0)
 }
 
-pub fn length_bits(stream: BitStream) -> Int {
+fn length_bits(stream: BitStream) -> Int {
   let BitStream(_, length_bits) = stream
   length_bits
 }

@@ -679,18 +679,15 @@ pub fn vcard_to_string(card: VCard) -> String {
     Some("VERSION:3.0"),
     Some("N:" <> n_value),
     Some("FN:" <> fn_value),
-    option_line_with("ORG", organization, escape_text),
-    option_line_with("TITLE", title, escape_text),
-    option_line_with("TEL", phone, escape_text),
-    option_line_with("EMAIL", email, escape_text),
-    option_line_with("URL", url, escape_text),
-    option_line_with("ADR", address, escape_text),
+    option_line("ORG", organization),
+    option_line("TITLE", title),
+    option_line("TEL", phone),
+    option_line("EMAIL", email),
+    option_line("URL", url),
+    option_line("ADR", address),
     Some("END:VCARD"),
   ]
-  |> option.values
-  |> list.map(fold_line)
-  |> string.join(with: "\r\n")
-  |> append_crlf
+  |> content_lines
 }
 
 /// When a calendar event happens.
@@ -755,15 +752,12 @@ pub fn calendar_event_to_string(event: CalendarEvent) -> String {
     Some("SUMMARY:" <> escape_text(title)),
     Some(start_line),
     Some(end_line),
-    option_line_with("LOCATION", location, escape_text),
-    option_line_with("DESCRIPTION", description, escape_text),
+    option_line("LOCATION", location),
+    option_line("DESCRIPTION", description),
     Some("END:VEVENT"),
     Some("END:VCALENDAR"),
   ]
-  |> option.values
-  |> list.map(fold_line)
-  |> string.join(with: "\r\n")
-  |> append_crlf
+  |> content_lines
 }
 
 /// Builds a `mailto:` payload. The subject and body are percent-encoded.
@@ -906,12 +900,12 @@ fn trim_trailing_zeros(digits: String) -> String {
   }
 }
 
-fn append_crlf(s: String) -> String {
-  // RFC 5545 §3.1 / RFC 2426 §2.1: every content line — including
-  // the final BEGIN/END boundary — is terminated by CRLF. Without
-  // this, the trailing END:VCALENDAR / END:VCARD line has no
-  // terminator and strict consumers reject the document.
-  s <> "\r\n"
+/// Fold the lines that are present and end each with CRLF. RFC 5545 §3.1 and
+/// RFC 2426 §2.1 want it after the final END line too.
+fn content_lines(lines: List(Option(String))) -> String {
+  option.values(lines)
+  |> list.map(fn(line) { fold_line(line) <> "\r\n" })
+  |> string.concat
 }
 
 fn string_hash(value: String) -> Int {
@@ -940,15 +934,8 @@ fn escape_wifi(value: String) -> String {
   |> string.replace(each: "\"", with: "\\\"")
 }
 
-fn option_line_with(
-  key: String,
-  value: Option(String),
-  escape: fn(String) -> String,
-) -> Option(String) {
-  case value {
-    Some(value) -> Some(key <> ":" <> escape(value))
-    None -> None
-  }
+fn option_line(key: String, value: Option(String)) -> Option(String) {
+  option.map(value, fn(value) { key <> ":" <> escape_text(value) })
 }
 
 fn encode_addr_spec(value: String) -> String {
