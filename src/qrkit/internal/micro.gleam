@@ -25,8 +25,6 @@ import qrkit/internal/types.{
 }
 import qrkit/internal/util
 
-const finder_size: Int = 7
-
 const max_version: Int = 4
 
 const format_info_table: List(Int) = [
@@ -320,34 +318,28 @@ fn create_codewords(
       )
     }),
   )
-  let remaining = capacity - bitstream.length_bits(stream)
-  // The final data codeword of M1, M3-L and M3-M holds only 4 bits, and
-  // ISO/IEC 18004 7.4.10 pads it with 0000: alternate pad codewords fill the
-  // full codewords, then the half codeword stays zero. A full 0xEC there
-  // would put 1100 into the error correction input that the symbol never
-  // carries, and a reader would see one codeword error.
-  let padded =
-    stream
-    |> bitstream.append_bits(0, size: int.min(remaining, version * 2 + 1))
-    |> bitstream.pad_to_byte_boundary
-    |> bitstream.append_pad_codewords(until: capacity / 8)
-  let missing = capacity - bitstream.length_bits(padded)
   let data =
-    bitstream.append_bits(padded, 0, size: int.max(missing, 0))
-    |> bitstream.pad_to_byte_boundary
-    |> bitstream.to_byte_list
+    bitstream.to_codewords(stream, capacity:, terminator: version * 2 + 1)
   list.append(data, reed_solomon.encode(data, ec_count))
 }
 
 /// The `(row, col)` of every data module of M`version`, in placement order.
 pub fn data_module_positions(version: Int) -> List(#(Int, Int)) {
-  matrix.data_positions(function_patterns(version), skip_column: None)
+  data_positions(function_patterns(version))
+}
+
+fn data_positions(target: matrix.Matrix) -> List(#(Int, Int)) {
+  matrix.data_positions(
+    target,
+    first_column: matrix.width(target) - 1,
+    skip_column: None,
+  )
 }
 
 fn function_patterns(version: Int) -> matrix.Matrix {
   let size = symbol_size(version)
   matrix.new(size, size)
-  |> draw_finder
+  |> matrix.draw_finder(0, 0)
   |> draw_timing(size)
   |> reserve_format_info
 }
@@ -398,33 +390,8 @@ fn build_matrix(
   #(best_mask, place_format_info(masked, number, best_mask))
 }
 
-fn draw_finder(target: matrix.Matrix) -> matrix.Matrix {
-  int.range(from: 0, to: finder_size + 1, with: target, run: fn(acc, row) {
-    int.range(from: 0, to: finder_size + 1, with: acc, run: fn(acc2, col) {
-      draw_finder_module(acc2, row, col)
-    })
-  })
-}
-
-fn draw_finder_module(
-  target: matrix.Matrix,
-  row: Int,
-  col: Int,
-) -> matrix.Matrix {
-  let dark = case row == finder_size || col == finder_size {
-    True -> False
-    False ->
-      row == 0
-      || row == finder_size - 1
-      || col == 0
-      || col == finder_size - 1
-      || { row >= 2 && row <= 4 && col >= 2 && col <= 4 }
-  }
-  matrix.set(target, row, col, dark, reserved: True)
-}
-
 fn draw_timing(target: matrix.Matrix, size: Int) -> matrix.Matrix {
-  int.range(from: finder_size + 1, to: size, with: target, run: fn(acc, index) {
+  int.range(from: 8, to: size, with: target, run: fn(acc, index) {
     let dark = index % 2 == 0
     acc
     |> matrix.set(0, index, dark, reserved: True)
@@ -453,7 +420,7 @@ fn place_codewords(
     bitstream.bytes_to_bits(codewords) |> list.split(data_bits)
   matrix.write_bits(
     target,
-    matrix.data_positions(target, skip_column: None),
+    data_positions(target),
     list.append(data, list.drop(rest, data_bits % 8)),
   )
 }

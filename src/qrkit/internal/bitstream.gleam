@@ -23,33 +23,44 @@ pub fn append_bits(stream: BitStream, value: Int, size bits: Int) -> BitStream {
   BitStream([<<value:size(bits)>>, ..parts], length_bits + bits)
 }
 
-pub fn append_byte(stream: BitStream, byte: Int) -> BitStream {
-  append_bits(stream, byte, size: 8)
-}
-
 pub fn append_bytes(stream: BitStream, bytes: BitArray) -> BitStream {
   let BitStream(parts, length_bits) = stream
   BitStream([bytes, ..parts], length_bits + bit_array.bit_size(bytes))
 }
 
-pub fn pad_to_byte_boundary(stream: BitStream) -> BitStream {
-  let remainder = length_bits(stream) % 8
-  case remainder == 0 {
-    True -> stream
-    False -> append_bits(stream, 0, size: 8 - remainder)
-  }
+/// The data codewords of a symbol that holds `capacity` bits: `stream`, a
+/// terminator of up to `terminator` zero bits, zeros up to a whole codeword,
+/// then the pad codewords 0xEC and 0x11 in turn. `stream` must fit.
+///
+/// The final data codeword of Micro QR M1, M3-L and M3-M holds only 4 bits,
+/// and ISO/IEC 18004 7.4.10 pads it with 0000. A pad codeword there would put
+/// bits into the error correction input that the symbol never carries, and a
+/// reader would see one codeword error.
+pub fn to_codewords(
+  stream: BitStream,
+  capacity capacity: Int,
+  terminator terminator: Int,
+) -> List(Int) {
+  let remaining = capacity - length_bits(stream)
+  let aligned =
+    append_bits(stream, 0, size: int.min(remaining, terminator))
+    |> pad_to_byte_boundary
+  let missing = capacity / 8 - length_bits(aligned) / 8
+  let padded =
+    int.range(from: 0, to: int.max(missing, 0), with: aligned, run: fn(acc, i) {
+      case i % 2 {
+        0 -> append_bits(acc, 0xEC, size: 8)
+        _ -> append_bits(acc, 0x11, size: 8)
+      }
+    })
+  append_bits(padded, 0, size: int.max(capacity - length_bits(padded), 0))
+  |> pad_to_byte_boundary
+  |> to_bit_array
+  |> to_byte_list([])
 }
 
-/// Append the pad codewords 0xEC and 0x11 in turn until a byte-aligned
-/// `stream` holds `bytes` bytes.
-pub fn append_pad_codewords(stream: BitStream, until bytes: Int) -> BitStream {
-  let missing = bytes - length_bits(stream) / 8
-  int.range(from: 0, to: int.max(missing, 0), with: stream, run: fn(acc, i) {
-    case i % 2 {
-      0 -> append_byte(acc, 0xEC)
-      _ -> append_byte(acc, 0x11)
-    }
-  })
+fn pad_to_byte_boundary(stream: BitStream) -> BitStream {
+  append_bits(stream, 0, size: { 8 - length_bits(stream) % 8 } % 8)
 }
 
 pub fn to_bit_array(stream: BitStream) -> BitArray {
@@ -57,14 +68,9 @@ pub fn to_bit_array(stream: BitStream) -> BitArray {
   parts |> list.reverse |> bit_array.concat
 }
 
-pub fn to_byte_list(stream: BitStream) -> List(Int) {
-  do_to_byte_list(to_bit_array(stream), [])
-}
-
-fn do_to_byte_list(bits: BitArray, acc: List(Int)) -> List(Int) {
+fn to_byte_list(bits: BitArray, acc: List(Int)) -> List(Int) {
   case bits {
-    <<>> -> list.reverse(acc)
-    <<byte, rest:bytes>> -> do_to_byte_list(rest, [byte, ..acc])
+    <<byte, rest:bytes>> -> to_byte_list(rest, [byte, ..acc])
     _ -> list.reverse(acc)
   }
 }

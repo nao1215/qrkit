@@ -133,25 +133,15 @@ fn create_codewords(
     |> bitstream.append_bytes(prefix_bits)
     |> segment.append_to_stream(segments, chosen_version, eci),
   )
-  add_terminator(stream, version.data_capacity_bits(chosen_version, ecc))
-  |> bitstream.pad_to_byte_boundary
-  |> bitstream.append_pad_codewords(until: version.data_codewords(
-    chosen_version,
-    ecc,
-  ))
-  |> bitstream.to_byte_list
+  bitstream.to_codewords(
+    stream,
+    capacity: version.data_capacity_bits(chosen_version, ecc),
+    terminator: 4,
+  )
   |> reed_solomon.encode_interleaved(
     total_codewords: version.total_codewords(chosen_version),
     blocks: version.ec_blocks(chosen_version, ecc),
   )
-}
-
-fn add_terminator(
-  stream: bitstream.BitStream,
-  capacity_bits: Int,
-) -> bitstream.BitStream {
-  let remaining = capacity_bits - bitstream.length_bits(stream)
-  bitstream.append_bits(stream, 0, size: int.min(remaining, 4))
 }
 
 fn build_matrix(
@@ -185,8 +175,13 @@ fn function_patterns(chosen_version: Int) -> matrix.Matrix {
 /// The `(row, col)` of every data module of `chosen_version`, in the order
 /// codeword bits are placed (and read back by a decoder).
 pub fn data_module_positions(chosen_version: Int) -> List(#(Int, Int)) {
+  data_positions(function_patterns(chosen_version))
+}
+
+fn data_positions(target: matrix.Matrix) -> List(#(Int, Int)) {
   matrix.data_positions(
-    function_patterns(chosen_version),
+    target,
+    first_column: matrix.width(target) - 1,
     skip_column: Some(timing_column),
   )
 }
@@ -251,43 +246,7 @@ fn setup_finder_patterns(target: matrix.Matrix) -> matrix.Matrix {
   let positions = [#(0, 0), #(0, size - 7), #(size - 7, 0)]
   list.fold(positions, target, fn(acc, position) {
     let #(row, col) = position
-    draw_finder_pattern(acc, row, col)
-  })
-}
-
-fn draw_finder_pattern(
-  target: matrix.Matrix,
-  top: Int,
-  left: Int,
-) -> matrix.Matrix {
-  int.range(from: -1, to: 8, with: target, run: fn(acc, row_offset) {
-    int.range(from: -1, to: 8, with: acc, run: fn(acc2, col_offset) {
-      let row = top + row_offset
-      let col = left + col_offset
-      case inside(acc2, row, col) {
-        False -> acc2
-        True -> {
-          let dark =
-            row_offset >= 0
-            && row_offset <= 6
-            && col_offset >= 0
-            && col_offset <= 6
-            && {
-              row_offset == 0
-              || row_offset == 6
-              || col_offset == 0
-              || col_offset == 6
-              || {
-                row_offset >= 2
-                && row_offset <= 4
-                && col_offset >= 2
-                && col_offset <= 4
-              }
-            }
-          matrix.set(acc2, row, col, dark, reserved: True)
-        }
-      }
-    })
+    matrix.draw_finder(acc, row, col)
   })
 }
 
@@ -312,25 +271,7 @@ fn setup_alignment_patterns(
   alignment_positions(chosen_version)
   |> list.fold(target, fn(acc, position) {
     let #(row, col) = position
-    draw_alignment_pattern(acc, row, col)
-  })
-}
-
-fn draw_alignment_pattern(
-  target: matrix.Matrix,
-  row: Int,
-  col: Int,
-) -> matrix.Matrix {
-  int.range(from: -2, to: 3, with: target, run: fn(acc, row_offset) {
-    int.range(from: -2, to: 3, with: acc, run: fn(acc2, col_offset) {
-      let dark =
-        row_offset == -2
-        || row_offset == 2
-        || col_offset == -2
-        || col_offset == 2
-        || { row_offset == 0 && col_offset == 0 }
-      matrix.set(acc2, row + row_offset, col + col_offset, dark, reserved: True)
-    })
+    matrix.draw_alignment(acc, row, col)
   })
 }
 
@@ -370,7 +311,7 @@ fn setup_format_info(
 fn setup_data(target: matrix.Matrix, codewords: List(Int)) -> matrix.Matrix {
   matrix.write_bits(
     target,
-    matrix.data_positions(target, skip_column: Some(timing_column)),
+    data_positions(target),
     bitstream.bytes_to_bits(codewords),
   )
 }
@@ -454,11 +395,4 @@ fn finder_overlap(row: Int, col: Int, size: Int) -> Bool {
 
 fn ceil_div(numerator: Int, denominator: Int) -> Int {
   { numerator + denominator - 1 } / denominator
-}
-
-fn inside(target: matrix.Matrix, row: Int, col: Int) -> Bool {
-  row >= 0
-  && row < matrix.height(target)
-  && col >= 0
-  && col < matrix.width(target)
 }
