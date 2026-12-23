@@ -903,9 +903,8 @@ fn trim_trailing_zeros(digits: String) -> String {
 /// Fold the lines that are present and end each with CRLF. RFC 5545 §3.1 and
 /// RFC 2426 §2.1 want it after the final END line too.
 fn content_lines(lines: List(Option(String))) -> String {
-  option.values(lines)
-  |> list.map(fn(line) { fold_line(line) <> "\r\n" })
-  |> string.concat
+  let folded = option.values(lines) |> list.map(fold_line)
+  string.join(folded, with: "\r\n") <> "\r\n"
 }
 
 fn string_hash(value: String) -> Int {
@@ -935,7 +934,10 @@ fn escape_wifi(value: String) -> String {
 }
 
 fn option_line(key: String, value: Option(String)) -> Option(String) {
-  option.map(value, fn(value) { key <> ":" <> escape_text(value) })
+  case value {
+    Some(value) -> Some(key <> ":" <> escape_text(value))
+    None -> None
+  }
 }
 
 fn encode_addr_spec(value: String) -> String {
