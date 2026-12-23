@@ -236,10 +236,7 @@ fn search_order(priority: RectangularPriority) -> List(Int) {
   |> list.sort(fn(a, b) {
     let #(a1, a2) = key(a)
     let #(b1, b2) = key(b)
-    case int.compare(a1, b1) {
-      order.Eq -> int.compare(a2, b2)
-      other -> other
-    }
+    order.break_tie(int.compare(a1, b1), int.compare(a2, b2))
   })
 }
 

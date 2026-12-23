@@ -203,44 +203,55 @@ pub fn correct(
     False -> {
       let locator = berlekamp_massey(received)
       let errors = list.length(locator) - 1
-      let length = list.length(block)
-      let positions =
-        int.range(from: length - 1, to: -1, with: [], run: fn(acc, index) {
-          case
-            poly_eval_low(locator, gf_exp(255 - { length - 1 - index })) == 0
-          {
-            True -> [index, ..acc]
-            False -> acc
-          }
-        })
+      let positions = error_positions(locator, list.length(block))
       case errors * 2 > ec_count || list.length(positions) != errors {
         True -> Error(Nil)
         False -> {
           let evaluator =
             poly_multiply_low(received, locator) |> list.take(ec_count)
-          let derivative = formal_derivative(locator)
           let corrected =
-            list.index_map(block, fn(codeword, index) {
-              case list.contains(positions, index) {
-                False -> codeword
-                True -> {
-                  let x = gf_exp(length - 1 - index)
-                  let x_inverse = gf_exp(255 - { length - 1 - index })
-                  let magnitude =
-                    gf_multiply(
-                      gf_multiply(x, poly_eval_low(evaluator, x_inverse)),
-                      gf_inverse(poly_eval_low(derivative, x_inverse)),
-                    )
-                  int.bitwise_exclusive_or(codeword, magnitude)
-                }
-              }
-            })
+            fix_errors(block, positions, evaluator, formal_derivative(locator))
           case list.all(syndromes(corrected, ec_count), fn(v) { v == 0 }) {
             True -> Ok(#(corrected, errors))
             False -> Error(Nil)
           }
         }
       }
+    }
+  }
+}
+
+/// Chien search: the indices of the codewords, in a block of `length`, that
+/// `locator` marks as wrong.
+fn error_positions(locator: List(Int), length: Int) -> List(Int) {
+  int.range(from: length - 1, to: -1, with: [], run: fn(acc, index) {
+    case poly_eval_low(locator, gf_exp(255 - { length - 1 - index })) == 0 {
+      True -> [index, ..acc]
+      False -> acc
+    }
+  })
+}
+
+/// Forney's formula: correct the codeword at each of `positions`.
+fn fix_errors(
+  block: List(Int),
+  positions: List(Int),
+  evaluator: List(Int),
+  derivative: List(Int),
+) -> List(Int) {
+  let length = list.length(block)
+  use codeword, index <- list.index_map(block)
+  case list.contains(positions, index) {
+    False -> codeword
+    True -> {
+      let x = gf_exp(length - 1 - index)
+      let x_inverse = gf_exp(255 - { length - 1 - index })
+      let magnitude =
+        gf_multiply(
+          gf_multiply(x, poly_eval_low(evaluator, x_inverse)),
+          gf_inverse(poly_eval_low(derivative, x_inverse)),
+        )
+      int.bitwise_exclusive_or(codeword, magnitude)
     }
   }
 }

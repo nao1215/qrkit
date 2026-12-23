@@ -957,7 +957,7 @@ fn encode_addr_spec(value: String) -> String {
 
 fn encode_addr_spec_codepoint(codepoint: UtfCodepoint) -> String {
   let cp = string.utf_codepoint_to_int(codepoint)
-  case cp < 128 && is_addr_spec_literal_ascii(cp) {
+  case is_addr_spec_literal_ascii(cp) {
     True -> codepoint_to_string(codepoint)
     False -> percent_encode_utf8(codepoint_to_string(codepoint))
   }

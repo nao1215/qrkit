@@ -42,7 +42,8 @@ pub fn optimise(
         optimal_segments(util.characters(text), fn(m) {
           case m, kanji {
             Kanji, False -> unreachable
-            _, _ -> { 4 + mode.char_count_bits(m, version) } * 6
+            Numeric, _ | Alphanumeric, _ | Byte, _ | Kanji, True ->
+              { 4 + mode.char_count_bits(m, version) } * 6
           }
         })
       // The search below weighs Numeric and Alphanumeric characters by their

@@ -78,8 +78,8 @@ pub fn encode(
 /// Resolve the version the encoder should use, with the segments measured
 /// for it (the mode indicator and character counts widen with the version).
 ///
-/// - When `exact_version` is `None`, walk versions from M1 upward
-///   and pick the first that fits the payload.
+/// - When `exact_version` is `None`, walk versions from M1 upward and pick the
+///   first that fits the payload.
 /// - When `exact_version` is `Some(N)`, use exactly N: if N cannot encode the
 ///   characters, support the ECC level, or hold the payload, return the
 ///   `Error` that explains why.
@@ -252,9 +252,9 @@ fn find_version(
 }
 
 /// Build a `DataExceedsCapacity` error for the bailout case where no Micro QR
-/// version accepts the payload at `ecc`. The
-/// fields point at the M4 ceiling (every Micro QR mode is supported at M4) so
-/// the caller can see how far over the Micro-QR ceiling the input is.
+/// version accepts the payload at `ecc`. The fields point at the M4 ceiling
+/// (every Micro QR mode is supported at M4) so the caller can see how far over
+/// the Micro-QR ceiling the input is.
 fn no_version_fits_error(
   text: String,
   ecc: ErrorCorrection,
