@@ -64,8 +64,10 @@ def zxing_reader():
     }
 
     def read(symbol, image):
+        # Asking for QRCode also returns Micro QR and rMQR. When a QR symbol cannot
+        # be read, zxing-cpp can take its top-left finder pattern for a Micro QR.
         results = zxingcpp.read_barcodes(image, formats=formats[symbol])
-        return results[0].text if results else None
+        return next((r.text for r in results if r.format == formats[symbol]), None)
 
     return f"# zxing-cpp {importlib.metadata.version('zxing-cpp')}", read
 
