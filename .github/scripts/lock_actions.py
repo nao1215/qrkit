@@ -42,7 +42,7 @@ def lock_sections(text):
         raise ValueError('unsupported actions-lock layout; review the generator upgrade')
     workflows_text, dependencies_text = text.split('\ndependencies:\n', 1)
     workflows = {}
-    for key, block in re.findall(r"^    '([^']+)':\n((?:        .*\n)*)", workflows_text+'\n', re.M):
+    for key, block in re.findall(r"^    '([^']+)':(?: \[\])?\n((?:        .*\n)*)", workflows_text+'\n', re.M):
         workflows[key] = set(re.findall(r"^        - '([^']+)'$", block, re.M))
     dependencies = {}
     for key, block in re.findall(r"^    '([^']+)':\n((?:        .*\n)*)", dependencies_text, re.M):
